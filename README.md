@@ -26,20 +26,18 @@ What does an indexer do when something goes wrong? These scenarios restart its d
 <!-- RELIABILITY:START -->
 | tool | [source](./reliability/README.md#why-a-generated-chain-and-not-a-real-node) | [crash recovery](./reliability/README.md#crash-recovery) | [reorgs](./reliability/README.md#reorgs) | [rpc faults](./reliability/README.md#rpc-faults) | [data fidelity](./reliability/README.md#data-fidelity) | [head latency](./reliability/README.md#head-latency) | overall |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer](https://envio.dev) | RPC | 11/11 ✅ (no restarts) | 8/8 ✅ | 19/19 ✅ | 6/6 ✅ | 6/6 ✅ (p50 233ms, p99 283ms, WS) | **50 / 50** |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | RPC | 11/11 ✅ (no restarts) | 8/8 ✅ | 19/19 ✅ | 6/6 ✅ | 6/6 ✅ (p50 232ms, p99 263ms, WS) | **50 / 50** |
-| [Ponder](https://ponder.sh) | RPC | **10/11** 🔴 (no restarts) | 8/8 ✅ | **18/19** 🔴 | **5/6** 🔴 | 6/6 ✅ (p50 252ms, p99 301ms, WS) | **47 / 50** |
-| [Squid SDK](https://sqd.dev/sdk/) | RPC | 11/11 ✅ (2 restarts) | 8/8 ✅ | **15/19** 🔴 | 6/6 ✅ | 6/6 ✅ (p50 579ms, p99 838ms, WS) | **46 / 50** |
-| [Subgraph](https://thegraph.com) | RPC | **7/9** 🔴 (no restarts) | 8/8 ✅ | **16/17** 🔴 | 6/6 ✅ | **5/6** 🔴 (p50 8.5s, p99 11.1s) | **42 / 46** |
-| [SubQuery](https://subquery.network) | RPC | 11/11 ✅ (no restarts) | **1/8** 🔴 | **16/17** 🔴 | 6/6 ✅ | **5/6** 🔴 (p50 4.4s, p99 7.1s) | **39 / 48** |
-| [Rindexer](https://rindexer.xyz) | RPC | **9/11** 🔴 (no restarts) | **1/8** 🔴 | **13/17** 🔴 | 6/6 ✅ | 4/4 ✅ | **33 / 46** |
+| [Envio Indexer](https://envio.dev) | RPC | 11/11 ✅ (no restarts) | 8/8 ✅ | 19/19 ✅ | 6/6 ✅ | 6/6 ✅ (p50 233ms, p99 278ms, WS) | **50 / 50** |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | RPC | 11/11 ✅ (no restarts) | 8/8 ✅ | 19/19 ✅ | 6/6 ✅ | 6/6 ✅ (p50 233ms, p99 262ms, WS) | **50 / 50** |
+| [Ponder](https://ponder.sh) | RPC | 11/11 ✅ (no restarts) | 8/8 ✅ | **18/19** 🔴 | **5/6** 🔴 | 6/6 ✅ (p50 251ms, p99 312ms, WS) | **48 / 50** |
+| [Squid SDK](https://sqd.dev/sdk/) | RPC | 11/11 ✅ (2 restarts) | 8/8 ✅ | **15/19** 🔴 | 6/6 ✅ | 6/6 ✅ (p50 568ms, p99 839ms, WS) | **46 / 50** |
+| [Subgraph](https://thegraph.com) | RPC | **7/9** 🔴 (no restarts) | 8/8 ✅ | **16/17** 🔴 | 6/6 ✅ | **5/6** 🔴 (p50 8.6s, p99 11.1s) | **42 / 46** |
+| [SubQuery](https://subquery.network) | RPC | 11/11 ✅ (no restarts) | **0/8** 🔴 | 17/17 ✅ | 6/6 ✅ | **5/6** 🔴 (p50 4.2s, p99 7.1s) | **39 / 48** |
+| [Rindexer](https://rindexer.xyz) | RPC | **9/11** 🔴 (no restarts) | **1/8** 🔴 | **5/8** 🔴 | 6/6 ✅ | 4/4 ✅ | **25 / 37** |
 
 <details>
-<summary>What failed, and what it means for you - 33 failing checks across 5 tools</summary>
+<summary>What failed, and what it means for you - 31 failing checks across 5 tools</summary>
 
 - **Ponder**
-  - *crash recovery*
-    - **Wrong balances**: some transfers counted twice after a database restart (only 1 of 3 runs)
   - *rpc faults*
     - **Stops indexing silently**: stops following the chain when its block subscription goes quiet
   - *data fidelity*
@@ -64,6 +62,7 @@ What does an indexer do when something goes wrong? These scenarios restart its d
     - **Stale reads**: on a real chain's traffic, new data sometimes takes over 10 seconds to show up
 - **SubQuery**
   - *reorgs*
+    - **Stale data**: keeps an event after the chain replaced its block
     - **Stale data**: keeps blocks from a fork the chain abandoned for a shorter one
     - **Stale data**: keeps an event the chain removed
     - **Missing data**: skips events a reorg put into blocks it had read as empty
@@ -72,7 +71,6 @@ What does an indexer do when something goes wrong? These scenarios restart its d
     - **Wrong data**: loses track when the chain rewrites several times in a row
     - **Stale data**: misses a chain rewrite in blocks it was still syncing
   - *rpc faults*
-    - **Wrong balances**: counts a transfer twice when the RPC node sends it twice (only 1 of 3 runs)
     - <i>not tested: keeps following the chain when its block subscription goes quiet</i>
     - <i>not tested: fills in the blocks it was never told about</i>
   - *head latency*
@@ -90,10 +88,18 @@ What does an indexer do when something goes wrong? These scenarios restart its d
     - **Wrong data**: loses track when the chain rewrites several times in a row
     - **Stale data**: misses a chain rewrite in blocks it was still syncing
   - *rpc faults*
-    - **Stops indexing**: does not resume after the RPC node recovers
-    - **Stops indexing**: never catches up after a spell of flaky RPC
+    - **Stops indexing**: cannot cope with a provider's block-range limit
     - **Wrong balances**: counts a transfer twice when the RPC node sends it twice
     - **Missing data**: skips events in blocks an RPC node answered from the branch a reorg replaced
+    - <i>not tested: stays up while the RPC node is failing</i>
+    - <i>not tested: resumes once the RPC node recovers</i>
+    - <i>not tested: loses no data to failed RPC requests</i>
+    - <i>not tested: backs off instead of flooding a failing RPC node</i>
+    - <i>not tested: stays up through a spell of flaky RPC</i>
+    - <i>not tested: catches up once the RPC provider is healthy again</i>
+    - <i>not tested: loses no data to flaky RPC</i>
+    - <i>not tested: counts nothing twice while retrying</i>
+    - <i>not tested: copes with a provider's response-size limit</i>
     - <i>not tested: keeps following the chain when its block subscription goes quiet</i>
     - <i>not tested: fills in the blocks it was never told about</i>
   - *head latency*
