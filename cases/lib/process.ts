@@ -125,7 +125,10 @@ export function execCapture(cmd: string, args: string[]): Promise<string> {
     p.stdout?.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
     p.stderr?.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
     p.on("error", rej);
-    p.on("exit", (code) =>
+    // `close`, not `exit`: the process can exit before its output is read,
+    // and a large output (`docker inspect` of many containers) then arrives
+    // empty or cut short.
+    p.on("close", (code) =>
       code === 0 ? res(stdout) : rej(new Error(`"${cmd}" exited with code ${code}: ${stderr.trim()}`))
     );
   });

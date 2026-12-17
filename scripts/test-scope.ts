@@ -191,6 +191,25 @@ for (const [module, users] of [
   }
 }
 
+// The relay listens on the host, and SubQuery reaches it from inside its
+// container as host.docker.internal (cases/lib/container.ts), which resolves
+// only where the compose file maps it. Without the mapping SubQuery fails to
+// start and its row reads "indexed nothing".
+for (const benchCase of callCases) {
+  const compose = resolve(ROOT, "cases", benchCase, "subquery", "docker-compose.yml");
+  if (!existsSync(compose)) continue;
+  if (!readFileSync(compose, "utf8").includes('"host.docker.internal:host-gateway"')) {
+    console.error(
+      `FAIL relay: ${benchCase} serves RPC through the benchmark's relay, but ` +
+        `cases/${benchCase}/subquery/docker-compose.yml does not map host.docker.internal — ` +
+        `add extra_hosts: ["host.docker.internal:host-gateway"] to its subquery-node service`
+    );
+    failures++;
+  } else {
+    console.log(`ok relay: ${benchCase}'s SubQuery container can reach the relay`);
+  }
+}
+
 check("one indexer in one scenario", ["cases/erc20-transfer-events/ponder/src/index.ts"], {
   "erc20-transfer-events": ["ponder"],
 });

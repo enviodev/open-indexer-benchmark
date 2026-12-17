@@ -224,6 +224,14 @@ interface ContainerInfo {
   hostPorts: string[];
 }
 
+interface InspectedContainer {
+  Id: string;
+  Created: string;
+  State: { Pid: number };
+  Config: { Image: string; Labels?: Record<string, string> };
+  NetworkSettings: { Ports?: Record<string, { HostPort: string }[] | null> };
+}
+
 async function listContainers(): Promise<ContainerInfo[]> {
   let ids: string;
   try {
@@ -233,15 +241,21 @@ async function listContainers(): Promise<ContainerInfo[]> {
     return [];
   }
   if (!ids) return [];
-  const inspected = JSON.parse(
-    await execCapture("docker", ["inspect", ...ids.split("\n")])
-  ) as {
-    Id: string;
-    Created: string;
-    State: { Pid: number };
-    Config: { Image: string; Labels?: Record<string, string> };
-    NetworkSettings: { Ports?: Record<string, { HostPort: string }[] | null> };
-  }[];
+  let inspected: InspectedContainer[];
+  try {
+    inspected = JSON.parse(await execCapture("docker", ["inspect", ...ids.split("\n")]));
+  } catch {
+    // A container that exited after `docker ps` fails the whole inspect, and
+    // one that is gone has nothing left to measure: inspect the rest alone.
+    inspected = [];
+    for (const id of ids.split("\n")) {
+      try {
+        inspected.push(...JSON.parse(await execCapture("docker", ["inspect", id])));
+      } catch {
+        continue;
+      }
+    }
+  }
   return inspected.map((c) => ({
     id: c.Id,
     pid: c.State.Pid,
@@ -339,10 +353,10 @@ export class ResourceMeter {
     this.began = performance.now();
     this.beganAt = Date.now();
     this.ownBaseline = this.own.group.cpuSeconds();
-    await this.discover(true);
+    await this.discoverOrMiss(true);
     this.sampler = setInterval(() => this.sample(), SAMPLE_MS);
     this.discoverer = setInterval(() => {
-      this.discovering = this.discovering.then(() => this.discover(false));
+      this.discovering = this.discovering.then(() => this.discoverOrMiss(false));
     }, DISCOVER_MS);
   }
 
@@ -354,7 +368,7 @@ export class ResourceMeter {
     if (this.sampler) clearInterval(this.sampler);
     if (this.discoverer) clearInterval(this.discoverer);
     await this.discovering;
-    await this.discover(false);
+    await this.discoverOrMiss(false);
     this.sample();
     const seconds = (performance.now() - this.began) / 1_000;
     if (this.missed) return null;
@@ -380,6 +394,20 @@ export class ResourceMeter {
   /** Remove the group. Call once the tool's processes have exited. */
   close() {
     this.own.close();
+  }
+
+  /**
+   * Look for the tool's containers. A look that fails may have missed one,
+   * so the window then reports nothing rather than an undercount, and the
+   * benchmark goes on.
+   */
+  private async discoverOrMiss(atStart: boolean) {
+    try {
+      await this.discover(atStart);
+    } catch (error) {
+      if (!this.missed) console.log(`  Could not look for the tool's containers: ${(error as Error).message}`);
+      this.missed = true;
+    }
   }
 
   private async discover(atStart: boolean) {

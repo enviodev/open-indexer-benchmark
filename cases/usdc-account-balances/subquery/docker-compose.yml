@@ -19,6 +19,11 @@ services:
 
   subquery-node:
     image: subquerynetwork/subql-node-ethereum:latest
+    # The benchmark counts this case's RPC calls through a relay on the host,
+    # and this is the only indexer that runs inside a container: without the
+    # mapping, the relay's host is this container rather than the machine.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
