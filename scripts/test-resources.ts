@@ -36,6 +36,17 @@ function near(actual: number, expected: number, tolerance: number, what: string)
   );
 }
 
+/** CPU-seconds a container has spent, read inside it from its own cgroup (v2 or v1). */
+function containerCpuSeconds(container: string): number {
+  const read = execFileSync("docker", [
+    "exec", container, "sh", "-c",
+    "cat /sys/fs/cgroup/cpu.stat 2>/dev/null || echo usage_usec $(( $(cat /sys/fs/cgroup/cpuacct/cpuacct.usage) / 1000 ))",
+  ]).toString();
+  const usage = /^usage_usec (\d+)$/m.exec(read);
+  assert.ok(usage, `the container's cpu.stat has usage_usec: ${read}`);
+  return Number(usage[1]) / 1e6;
+}
+
 // ── Which containers count as the database ────────────────────────────
 
 assert.deepEqual(
@@ -104,6 +115,12 @@ if (!docker) {
   ], { stdio: "ignore" });
   await sleep(6_000);
   const containerUsage = await containerMeter.stop();
+  // What the container's own cgroup says it spent. A shell load's CPU time
+  // varies with the runner (scheduling, page zeroing, container start), so
+  // the meter is checked against the kernel's figure for the same container:
+  // that it found the container's cgroup and read it, not that the load
+  // cost a round number.
+  const ownCpuSeconds = containerCpuSeconds(name);
   execFileSync("docker", ["rm", "-f", name], { stdio: "ignore" });
   containerMeter.close();
 
@@ -111,10 +128,11 @@ if (!docker) {
   // The postgres image makes it the database, which is what is asserted:
   // a container is found, classified, and read.
   assert.ok(containerUsage.cpuSeconds.database !== null, "the container was found");
-  near(containerUsage.cpuSeconds.database, 2, 0.25, "CPU-seconds of a 2s busy container");
+  assert.ok(ownCpuSeconds >= 1.5, `the container's load ran: it spent ${ownCpuSeconds.toFixed(2)} CPU-s`);
+  near(containerUsage.cpuSeconds.database, ownCpuSeconds, 0.1, "CPU-seconds of a busy container, against its own cgroup");
   near(containerUsage.peakMemoryBytes.database! / MB, 200, 0.25, "MB a container holds in /dev/shm");
   console.log(
-    `✓ a container: ${containerUsage.cpuSeconds.database.toFixed(2)} CPU-s, ` +
+    `✓ a container: ${containerUsage.cpuSeconds.database.toFixed(2)} CPU-s (its own cgroup: ${ownCpuSeconds.toFixed(2)}), ` +
       `${(containerUsage.peakMemoryBytes.database! / MB).toFixed(0)} MB`
   );
 }
