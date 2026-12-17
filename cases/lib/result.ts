@@ -4,8 +4,41 @@
 // into tables without importing every driver — and without the process-level
 // signal handlers the runner installs to tear down containers.
 
+import type { ResourceUsage } from "./resources.ts";
 import { formatBytes, formatRate, type TableRow } from "./table.ts";
 import type { Verification } from "./verify.ts";
+
+/** The JSON-RPC traffic a run made, as the case's own endpoint counted it. */
+export interface RpcUsage {
+  /** Calls, a batch counted as the calls in it. */
+  calls: number;
+  /** The same calls, by method. */
+  methods: Record<string, number>;
+  /** HTTP requests that carried a batch. */
+  batches: number;
+  /** Bytes of response the tool was sent. */
+  bytesServed: number;
+}
+
+/**
+ * What one run cost, measured over the same span its rate was: the rate's
+ * events and blocks are repeated here so every figure in a cost row divides by
+ * the run it came from, whichever run that was.
+ */
+export interface RunCost {
+  events: number;
+  blocks: number;
+  /** Null when this machine could not measure it - never a measurement of zero. */
+  resources: ResourceUsage | null;
+  /** Null when the case does not route the tool's RPC through its endpoint. */
+  rpc: RpcUsage | null;
+  /**
+   * Rows of the aggregated entities when the run ended: the state the tool
+   * was holding. Peak memory means little without it - a tool that got through
+   * a tenth of the range holds a tenth of the state.
+   */
+  stateRows: number | null;
+}
 
 export interface BenchmarkResult {
   name: string;
@@ -37,7 +70,13 @@ export interface BenchmarkResult {
   /** Length of the throughput window that produced the reported rate. */
   windowSeconds: number | null;
   /** Every throughput window run, for transparency about run-to-run spread. */
-  windowRuns?: { eventsPerSec: number; blocksPerSec: number; seconds: number }[];
+  windowRuns?: { eventsPerSec: number; blocksPerSec: number; seconds: number; cost?: RunCost }[];
+  /**
+   * What the run the rate comes from cost, on a case that measures it. Taken
+   * from that run and no other, so a row's speed and its cost describe the
+   * same minutes.
+   */
+  cost?: RunCost;
   /**
    * Why the tool cannot express this case. Present only for tools the case
    * declares unsupported — they are never run, so every metric above is zero

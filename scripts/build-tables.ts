@@ -32,6 +32,12 @@ import {
 } from "../cases/lib/table.ts";
 import { toTableRow, unsupportedResult, type BenchmarkResult } from "../cases/lib/result.ts";
 import { artifactIndexer, judge, pickMedian, type Verdict } from "../cases/lib/aggregate.ts";
+import {
+  buildCostTable,
+  parsePublishedCostTable,
+  toCostRow,
+  type CostRow,
+} from "../cases/lib/cost-table.ts";
 import { TOOLS } from "../cases/lib/drivers/index.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -172,8 +178,14 @@ for (const benchCase of cases) {
 
   const spread: string[] = [];
   const toRecheck: string[] = [];
+  const costRows: CostRow[] = [];
   for (const [indexer, results] of samples) {
-    const row = toTableRow(pickMedian(results));
+    // The cost row comes from the same sample as the rate, so the two always
+    // describe one run.
+    const median = pickMedian(results);
+    const row = toTableRow(median);
+    const costRow = toCostRow(median);
+    if (costRow) costRows.push(costRow);
     const rates = results.map((r) => r.eventsPerSec);
     const prior = published.get(rowKey(row));
     const verdict: Verdict | null =
@@ -306,6 +318,34 @@ for (const benchCase of cases) {
   // The PR comment is assembled by a workflow step that cannot import this
   // module, so the resolved name is handed over as a file.
   writeFileSync(join(OUT_DIR, `benchmark-title-${benchCase}.txt`), title);
+
+  // The running-cost table, for the case that measures it: written when this
+  // run measured any cost or the README already publishes one, so a case
+  // without it gets no file and its README section is left alone. A row this
+  // run did not measure keeps its last published figures, as in the speed
+  // table.
+  const publishedCost = parsePublishedCostTable(readme, benchCase);
+  if (costRows.length > 0 || publishedCost.length > 0) {
+    const freshCost = new Set(costRows.map((r) => r.key));
+    const carriedCost = publishedCost
+      .filter((r) => !freshCost.has(r.key))
+      .map((r) => ({ ...r, carriedOver: true }));
+    const order = [...rows].sort((a, b) => b.eventsPerSec - a.eventsPerSec).map(rowKey);
+    const allCost = [...costRows, ...carriedCost];
+    const costTable = buildCostTable(allCost, order);
+    writeFileSync(join(OUT_DIR, `benchmark-cost-${benchCase}.md`), costTable);
+    writeFileSync(
+      join(OUT_DIR, `benchmark-cost-readme-${benchCase}.md`),
+      buildCostTable(allCost.map((r) => ({ ...r, carriedOver: false })), order)
+    );
+    if (process.env.GITHUB_STEP_SUMMARY && process.env.WRITE_SUMMARY !== "0") {
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `### ${title} — what it took to run\n\n${costTable}\n\n`
+      );
+    }
+    console.log(`\n## ${title} — what it took to run\n\n${costTable}`);
+  }
 
   if (process.env.GITHUB_STEP_SUMMARY && process.env.WRITE_SUMMARY !== "0") {
     appendFileSync(

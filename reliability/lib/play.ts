@@ -24,7 +24,8 @@
 // after a reorg those are different claims.
 
 import type { Driver, Snapshot } from "../../cases/lib/drivers/index.ts";
-import { sleep } from "../../cases/lib/process.ts";
+import { measureStarted, sleep } from "../../cases/lib/process.ts";
+import { databasePort, ResourceMeter, type ResourceUsage } from "../../cases/lib/resources.ts";
 import type { ChainControl, ChainRow, Fault, NetworkProfile } from "./chain-mock.ts";
 import { loadRecording } from "./recording.ts";
 import { LOGS_PER_BLOCK, START_BLOCK } from "./case.ts";
@@ -2100,11 +2101,24 @@ export async function blockToRowBase(ctx: Ctx): Promise<ScenarioResult> {
   const exact = await ctx.trackCommitTimes();
   ctx.log(`  timing ${exact ? "from commit timestamps" : "by polling every 250ms"}`);
 
+  // What the tool costs at the head is measured over the replay alone. The
+  // meter exists before the launch, so the tool's processes are born in its
+  // cgroup, and starts counting once the tool has caught up.
+  const meter = ResourceMeter.create({
+    since: Date.now(),
+    databasePort: databasePort(ctx.driver.dbUrl),
+  });
+  measureStarted(meter);
   // Caught up on an ordinary chain first, so the replay times the head and
   // not the backfill.
   ctx.chain.advance(100);
-  await ctx.launch();
+  try {
+    await ctx.launch();
+  } finally {
+    measureStarted(null);
+  }
   if (!(await synced(ctx, ctx.patience.syncMs, { heartbeat: "live" }))) {
+    meter?.close();
     return {
       checks: {
         "base-tail-bounded": na("the tool never caught up, so it was never at the head"),
@@ -2115,6 +2129,7 @@ export async function blockToRowBase(ctx: Ctx): Promise<ScenarioResult> {
   }
 
   const before = ctx.chain.stats();
+  await meter?.start();
   const blocks = ctx.chain.replayLeft() - BASE_TAIL;
   const run = await watchLatency(ctx, {
     blocks,
@@ -2124,6 +2139,11 @@ export async function blockToRowBase(ctx: Ctx): Promise<ScenarioResult> {
     behindAfter: BASE_BEHIND_AFTER,
     exact,
   });
+  const usage = (await meter?.stop()) ?? null;
+  // Removed once the scenario's runner has stopped the tool; a group that
+  // still holds it is left for the machine to discard, and holds nothing the
+  // next scenario reads.
+  meter?.close();
   const after = ctx.chain.stats();
   if (run.latencies.length === 0) {
     const why = "no replayed block reached the database";
@@ -2136,6 +2156,21 @@ export async function blockToRowBase(ctx: Ctx): Promise<ScenarioResult> {
   const p50 = percentile(0.5);
   const p99 = percentile(0.99);
   const published = blocks + BASE_TAIL;
+
+  const calls: Record<string, number> = {};
+  for (const [method, count] of Object.entries(after.methods)) {
+    const delta = count - (before.methods[method] ?? 0);
+    if (delta > 0) calls[method] = delta;
+  }
+  const totalCalls = Object.values(calls).reduce((a, b) => a + b, 0);
+  ctx.log(
+    `  calls per block: ${
+      Object.entries(calls)
+        .sort((a, b) => b[1] - a[1])
+        .map(([method, count]) => `${method} ${(count / published).toFixed(2)}`)
+        .join(", ") || "none"
+    }`
+  );
 
   return {
     checks: {
@@ -2156,8 +2191,39 @@ export async function blockToRowBase(ctx: Ctx): Promise<ScenarioResult> {
       "base-kb-per-block": Math.round((after.bytesServed - before.bytesServed) / published / 1_000),
       "base-requests-per-block":
         Math.round(((after.requests - before.requests) / published) * 10) / 10,
+      "base-calls-per-block": Math.round((totalCalls / published) * 100) / 100,
+      ...headCost(usage, published, ctx),
     },
   };
+}
+
+/**
+ * CPU per replayed block and peak memory, for the tool and its database apart.
+ * A figure the meter could not take is left out rather than reported as zero:
+ * a table cell then reads "not measured", never "free".
+ */
+function headCost(
+  usage: ResourceUsage | null,
+  blocks: number,
+  ctx: Ctx
+): Record<string, number> {
+  if (!usage) return {};
+  const perBlockMs = (seconds: number) => Math.round((seconds / blocks) * 1_000 * 10) / 10;
+  const mb = (bytes: number) => Math.round(bytes / 2 ** 20);
+  const out: Record<string, number> = {
+    "base-cpu-ms-per-block": perBlockMs(usage.cpuSeconds.indexer),
+    "base-memory-mb": mb(usage.peakMemoryBytes.indexer),
+  };
+  if (usage.cpuSeconds.database !== null && usage.peakMemoryBytes.database !== null) {
+    out["base-db-cpu-ms-per-block"] = perBlockMs(usage.cpuSeconds.database);
+    out["base-db-memory-mb"] = mb(usage.peakMemoryBytes.database);
+  }
+  ctx.log(
+    `  cost per block: ${out["base-cpu-ms-per-block"]} CPU-ms tool, ` +
+      `${out["base-db-cpu-ms-per-block"] ?? "?"} CPU-ms database; ` +
+      `peak ${out["base-memory-mb"]} MB tool, ${out["base-db-memory-mb"] ?? "?"} MB database`
+  );
+  return out;
 }
 
 // ── The catalog's other half ───────────────────────────────────────────

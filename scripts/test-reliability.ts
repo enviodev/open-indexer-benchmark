@@ -14,6 +14,13 @@
 // hand, which is the point - the scoring has to be checkable without a run.
 
 import { existsSync, readFileSync } from "node:fs";
+import {
+  buildHeadCostTable,
+  parsePublishedHeadCost,
+  toHeadCostRow,
+  HEAD_COST_END,
+  HEAD_COST_START,
+} from "../reliability/lib/head-cost.ts";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -802,6 +809,61 @@ check(
     doc.includes(`<a id="${id}"></a>`)
   )
 );
+
+// ── Cost at the head ───────────────────────────────────────────────────
+
+{
+  const tool = { name: "Envio Indexer", toolUrl: "https://envio.dev", source: "RPC" };
+  const measured = toHeadCostRow(tool, {
+    "base-p50-ms": 233,
+    "base-cpu-ms-per-block": 4.2,
+    "base-db-cpu-ms-per-block": 1.3,
+    "base-memory-mb": 310,
+    "base-db-memory-mb": 90,
+    "base-calls-per-block": 2.05,
+    "base-requests-per-block": 1.1,
+    "base-kb-per-block": 41,
+  })!;
+  check(
+    "a head-cost row adds the database to the tool and shows both",
+    JSON.stringify(measured.cells) ===
+      JSON.stringify([
+        "[Envio Indexer](https://envio.dev)",
+        "5.5 ms (4.2 ms + 1.3 ms)",
+        "400 MB (310 MB + 90 MB)",
+        "2.05",
+        "1.1",
+        "41 KB",
+      ]),
+    JSON.stringify(measured.cells)
+  );
+  const noDatabase = toHeadCostRow({ ...tool, name: "Ponder" }, {
+    "base-cpu-ms-per-block": 3,
+    "base-memory-mb": 200,
+    "base-calls-per-block": 1,
+  })!;
+  check(
+    "a database the meter did not find reads as not measured, never as free",
+    noDatabase.cells[1] === "3.0 ms (database not measured)" &&
+      noDatabase.cells[2] === "200 MB (database not measured)",
+    JSON.stringify(noDatabase.cells)
+  );
+  check(
+    "a tool that was never at the head has no head-cost row",
+    toHeadCostRow(tool, { "base-p50-ms": 233 }) === null
+  );
+  const table = buildHeadCostTable([measured, noDatabase]);
+  const back = parsePublishedHeadCost(`${HEAD_COST_START}\n${table}\n${HEAD_COST_END}`, "RPC");
+  check(
+    "a published head-cost table reads back row for row, cheapest first",
+    JSON.stringify(back.map((r) => [r.key, r.cells])) ===
+      JSON.stringify([
+        ["Ponder|RPC", noDatabase.cells],
+        ["Envio Indexer|RPC", measured.cells],
+      ]),
+    JSON.stringify(back)
+  );
+}
 
 console.log(
   failures === 0 ? "\nAll reliability tests passed." : `\n${failures} failure(s).`

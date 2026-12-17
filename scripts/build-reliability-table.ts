@@ -45,6 +45,14 @@ import {
   type ReliabilityRow,
 } from "../reliability/lib/table.ts";
 import { SCENARIOS } from "../reliability/lib/scenarios.ts";
+import {
+  buildHeadCostTable,
+  parsePublishedHeadCost,
+  toHeadCostRow,
+  HEAD_COST_END,
+  HEAD_COST_START,
+  type HeadCostRow,
+} from "../reliability/lib/head-cost.ts";
 import { AWAITING_PROJECT, RELIABILITY_TOOLS } from "../reliability/lib/tools.ts";
 import { TOOLS } from "../cases/lib/drivers/index.ts";
 
@@ -83,9 +91,12 @@ for (const dir of artifacts) {
 const readme = existsSync(README) ? readFileSync(README, "utf8") : "";
 const published = parsePublishedReliability(readme);
 
+const headCost: HeadCostRow[] = [];
 for (const result of mergeToolResults(collected)) {
   const score = scoreTool(result);
   const row = toReliabilityRow(score, measuresOf(score));
+  const costRow = toHeadCostRow(result, measuresOf(score));
+  if (costRow) headCost.push(costRow);
   // The columns this run reported for the tool: a column is reported when
   // any of its scenarios ran, whatever they could measure. A scenario the job
   // never reached is not one that ran.
@@ -138,6 +149,18 @@ const table = buildReliabilityTable(rows);
 console.log(table);
 writeFileSync(join(OUT_DIR, "reliability-table.md"), table);
 
+// What each tool costs at the head, from the replayed-Base scenario. Every
+// reliability row reads the same generated chain, so the source is one for
+// all of them; a tool this run measured nothing for keeps its last figures.
+const headCostSource = TOOLS[RELIABILITY_TOOLS[0]].source;
+const freshCost = new Set(headCost.map((r) => r.key));
+for (const prior of parsePublishedHeadCost(readme, headCostSource)) {
+  if (!freshCost.has(prior.key)) headCost.push({ ...prior, carriedOver: true });
+}
+const headCostTable = buildHeadCostTable(headCost);
+console.log(`\n${headCostTable}`);
+writeFileSync(join(OUT_DIR, "reliability-head-cost.md"), headCostTable);
+
 // Which tools reported this run, so a comment can say what it actually
 // covered rather than leaving a reader to infer it from the dashes.
 writeFileSync(
@@ -156,9 +179,16 @@ if (process.env.UPDATE_README === "1") {
     console.error(`No ${RELIABILITY_START} marker in README.md; nothing was written.`);
     process.exit(1);
   }
-  writeFileSync(
-    README,
-    `${readme.slice(0, start + RELIABILITY_START.length)}\n${table}\n${readme.slice(end)}`
-  );
+  let updated = `${readme.slice(0, start + RELIABILITY_START.length)}\n${table}\n${readme.slice(end)}`;
+  const costStart = updated.indexOf(HEAD_COST_START);
+  const costEnd = updated.indexOf(HEAD_COST_END);
+  if (costStart !== -1 && costEnd > costStart) {
+    // Written without the carried marks, like the throughput tables.
+    const readmeCost = buildHeadCostTable(headCost.map((r) => ({ ...r, carriedOver: false })));
+    updated =
+      `${updated.slice(0, costStart + HEAD_COST_START.length)}\n${readmeCost}\n` +
+      updated.slice(costEnd);
+  }
+  writeFileSync(README, updated);
   console.log(`\nWrote the table into ${README}`);
 }

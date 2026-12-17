@@ -13,7 +13,10 @@
 //                               indexer in it, so every indexer is re-measured
 //   cases/lib/drivers/<x>.ts    that indexer, in every scenario
 //   cases/lib/rpc-mock.ts       every indexer, but only the scenarios whose
-//                               handlers read contract state through it
+//                               handlers read contract state through it, and
+//                               the one that counts RPC calls through it
+//   cases/lib/resources.ts,     every indexer, in the scenario that measures
+//   cases/lib/cost-table.ts     running cost
 //   reliability/**              nothing - the reliability suite is a project of
 //                               its own, on no throughput job's execution path,
 //                               with its own runner and its own CI workflow
@@ -74,12 +77,14 @@ const SHARED_DRIVERS = new Set(["common", "index"]);
  * through, so it selects everything.
  *
  * Like DRIVER_INDEXERS this duplicates a fact the case configs own — which of
- * them declare `ethCall` — and test-scope.ts pins the two together, so a second
- * scenario reading contract state cannot leave this map quietly narrowing a run
- * that should have been full.
+ * them declare `ethCall` or `cost` — and test-scope.ts pins the two together,
+ * so a second scenario reading contract state cannot leave this map quietly
+ * narrowing a run that should have been full.
  */
 const LIB_MODULE_CASES: Record<string, string[]> = {
-  "rpc-mock": ["erc20-allowance-calls"],
+  "rpc-mock": ["erc20-allowance-calls", "usdc-account-balances"],
+  resources: ["usdc-account-balances"],
+  "cost-table": ["usdc-account-balances"],
 };
 
 /**
@@ -106,6 +111,7 @@ const LOCAL_SCRIPTS = new Set([
   "scripts/build-reliability-table.ts",
   "scripts/build-reliability-doc.ts",
   "scripts/test-tables.ts",
+  "scripts/test-resources.ts",
   "scripts/test-aggregate.ts",
   "scripts/test-rpc-mock.ts",
   "scripts/test-verification.ts",

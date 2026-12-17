@@ -20,6 +20,15 @@ A scenario whose logic cannot be replayed from raw chain data takes its ground t
 
 **contract calls** — a scenario whose handlers read contract state does not read it from a real node. The benchmark answers those calls itself, at a fixed latency, from the call's own arguments, so every tool waits exactly as long for exactly the same answers. Nothing limits how many it will answer at once, which leaves how many an indexer has outstanding the one thing the scenario measures. Any other call is refused rather than answered, and the answers appear in no log, so a matching checksum is proof the calls were really made.
 
+**running cost** — one scenario, [Running Cost](./cases/usdc-account-balances/README.md), also measures what each tool used to produce its rate, over the same run the rate comes from, and publishes it in a table of its own beneath the speed table:
+
+- *CPU per 1M events* — CPU-seconds used by everything the tool runs, divided by the events that run indexed, split into the tool and its database. The tool is every process the harness starts for it, moved into a cgroup of its own before it runs its first instruction, and every container it starts; its database is the container it writes to. Read from the kernel's cgroup counters, so each CPU-second is counted once, whichever process used it and however briefly it lived.
+- *peak memory* — the largest working set seen over the run, sampled every half second: what the cgroup holds minus the file cache it could give back (`inactive_file`), the figure Docker and Kubernetes report and the one an out-of-memory kill goes by. The total is the peak of the two together, not their peaks added.
+- *state held* — rows in the aggregated tables when the run ended, the balances and allowances. A tool that got a tenth of the way holds a tenth of the state, and its memory should be read against that.
+- *RPC calls per 1k blocks* — every JSON-RPC call the tool made, through a relay of the benchmark's that counts them on the way to the same endpoint, a batch counted as the calls in it, divided by the blocks the run covered; the three methods it called most follow. A HyperSync or SQD Network row still makes some, for the chain head. Calls are reported, not priced: what a call costs depends on the provider, and pricing them by one provider's list would pick the winner by picking the list.
+
+The window is five minutes rather than a hundred seconds, because memory is still climbing at a hundred, and the token is USDC, so a window never runs out of chain and the balance table keeps growing. A figure the run could not measure is a dash or "database not measured", never a zero. The meter is itself tested on every push, against a load whose cost is known (`scripts/test-resources.ts`).
+
 The verification run is capped at five minutes. An indexer that has not finished by then is stopped there and verified on what it indexed, so it still gets a rate and a note saying how much data is missing.
 
 Each scenario's own page documents its block range, contracts, entities and per-tool implementation notes.

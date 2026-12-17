@@ -11,6 +11,11 @@
 import { buildTable, parsePublishedTable, rowKey } from "../cases/lib/table.ts";
 import { toTableRow, type BenchmarkResult } from "../cases/lib/result.ts";
 import { TOOLS } from "../cases/lib/drivers/index.ts";
+import {
+  buildCostTable,
+  parsePublishedCostTable,
+  toCostRow,
+} from "../cases/lib/cost-table.ts";
 
 const HYPERSYNC = "https://docs.envio.dev/docs/HyperSync/overview";
 const HYPERRPC = "https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc";
@@ -231,6 +236,96 @@ check("an empty table is handled", buildTable([]) === "_No results collected._")
 check(
   "a missing case yields no rows",
   parsePublishedTable(published, "other-case").length === 0
+);
+
+// ── The running-cost table ─────────────────────────────────────────────
+
+// Every figure is divided by the run it came from: 2M events and 400k blocks.
+const MB = 2 ** 20;
+const costed = result({
+  name: "Envio Indexer",
+  toolUrl: "https://envio.dev",
+  source: "HyperSync",
+  sourceUrl: HYPERSYNC,
+  eventsPerSec: 16_887,
+  cost: {
+    events: 2_000_000,
+    blocks: 400_000,
+    resources: {
+      seconds: 300,
+      cpuSeconds: { indexer: 22, database: 12 },
+      peakMemoryBytes: { indexer: 520 * MB, database: 130 * MB, total: 640 * MB },
+    },
+    rpc: {
+      calls: 1_200,
+      methods: { eth_getBlockByNumber: 1_000, eth_blockNumber: 150, eth_chainId: 50 },
+      batches: 3,
+      bytesServed: 1_000_000,
+    },
+    stateRows: 1_204_331,
+  },
+});
+const costRow = toCostRow(costed)!;
+check(
+  "a cost row divides by its own run and splits tool from database",
+  JSON.stringify(costRow.cells) ===
+    JSON.stringify({
+      tool: "[Envio Indexer](https://envio.dev)",
+      source: `[HyperSync](${HYPERSYNC})`,
+      cpu: "17.0 s (11.0 s + 6.0 s)",
+      memory: "640 MB (520 MB + 130 MB)",
+      state: "1.2M rows",
+      rpc: "3.0",
+      methods: "eth_getBlockByNumber 2.5, eth_blockNumber 0.38, eth_chainId 0.13",
+    }),
+  JSON.stringify(costRow.cells)
+);
+
+const unmeasured = toCostRow(
+  result({
+    name: "Ponder",
+    cost: {
+      events: 1_000,
+      blocks: 100,
+      resources: {
+        seconds: 300,
+        cpuSeconds: { indexer: 3, database: null },
+        peakMemoryBytes: { indexer: 300 * MB, database: null, total: 300 * MB },
+      },
+      rpc: null,
+      stateRows: null,
+    },
+  })
+)!;
+check(
+  "a database that was not found reads as not measured, never as free",
+  unmeasured.cells.cpu === "3,000 s (database not measured)" &&
+    unmeasured.cells.memory === "300 MB (database not measured)" &&
+    unmeasured.cells.rpc === "—",
+  JSON.stringify(unmeasured.cells)
+);
+check("a result without cost has no cost row", toCostRow(result({ name: "Rindexer" })) === null);
+
+// Ordered by the speed table, and read back verbatim for carry-forward.
+const costTable = buildCostTable([unmeasured, costRow], [costRow.key, unmeasured.key]);
+const costPublished =
+  `x\n<!-- COST:case-a:START -->\n${costTable}\n<!-- COST:case-a:END -->\n`;
+const costBack = parsePublishedCostTable(costPublished, "case-a");
+check(
+  "a published cost table reads back row for row, in speed order",
+  JSON.stringify(costBack) === JSON.stringify([costRow, unmeasured]),
+  JSON.stringify(costBack)
+);
+check(
+  "a carried cost row is marked and reads back without the mark",
+  (() => {
+    const table = buildCostTable([{ ...costRow, carriedOver: true }], []);
+    const back = parsePublishedCostTable(
+      `<!-- COST:c:START -->\n${table}\n<!-- COST:c:END -->`,
+      "c"
+    );
+    return table.includes("⚠️") && JSON.stringify(back) === JSON.stringify([costRow]);
+  })()
 );
 
 console.log(failures === 0 ? "\nAll table checks passed" : `\n${failures} check(s) FAILED`);

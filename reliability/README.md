@@ -447,6 +447,11 @@ Reported alongside the score, and not part of it:
 | worst lag behind the head | blocks | The largest gap seen between the chain head and the tool's position, in Base's 203ms blocks. |
 | served per block | KB | Kilobytes the chain sent the tool per replayed block, answers and announcements together. The network charges for every one of them. |
 | requests per block |  | Requests the tool made per replayed block, over HTTP and the WebSocket. |
+| calls per block |  | JSON-RPC calls the tool made per replayed block, a batch counted as the calls in it. What a provider serves, and bills, is the calls; requests per block counts the round trips they took. |
+| CPU per block | ms | CPU milliseconds the tool used per replayed block: every process the harness started for it, moved into a cgroup of its own before it ran, and every container it started other than its database. Read from the kernel's counters over the replay alone. |
+| database CPU per block | ms | CPU milliseconds the tool's database container used per replayed block, over the same replay. |
+| peak memory | MB | The tool's largest working set over the replay, sampled every half second: what its cgroups held minus the file cache they could give back. |
+| database peak memory | MB | Its database container's largest working set over the same replay. |
 
 <a id="not-measured"></a>
 

@@ -56,6 +56,14 @@ interface CommonCaseConfig {
    */
   ethCall?: EthCallInterceptor;
   /**
+   * Set for the case the benchmark measures running cost on: the CPU and
+   * memory of each tool and its database, and every RPC call it makes. Its
+   * window is fixed rather than taken from `--duration`, because memory is
+   * still growing a minute or two in, and a peak taken before it settles
+   * would favour whichever tool is slowest to fill its caches.
+   */
+  cost?: { windowSeconds: number };
+  /**
    * Tools that cannot express this case at all, keyed by driver name, with the
    * reason. They are skipped rather than run, and published as a row of dashes
    * carrying the reason as a numbered note — a tool that cannot do something

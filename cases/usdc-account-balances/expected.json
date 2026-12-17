@@ -1,0 +1,25 @@
+{
+  "startBlock": 18600000,
+  "endBlock": 18601999,
+  "generatedAt": "2026-12-17T10:30:45.307Z",
+  "totalEvents": 17971,
+  "lastEventBlock": 18601999,
+  "entities": {
+    "transferEvent": {
+      "rowCount": 15909,
+      "checksum": "9199315823299320250401"
+    },
+    "approvalEvent": {
+      "rowCount": 2062,
+      "checksum": "1215606969214467127173"
+    },
+    "account": {
+      "rowCount": 8206,
+      "checksum": "4718863146876268598521"
+    },
+    "allowance": {
+      "rowCount": 1355,
+      "checksum": "781081722857956177603"
+    }
+  }
+}

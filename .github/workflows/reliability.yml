@@ -64,6 +64,7 @@ on:
       - 'reliability/**'
       - 'cases/lib/drivers/**'
       - 'cases/lib/process.ts'
+      - 'cases/lib/resources.ts'
       - 'cases/lib/verify.ts'
       - 'cases/lib/checksum.ts'
       - 'scripts/build-reliability-table.ts'
@@ -77,6 +78,7 @@ on:
       - 'reliability/**'
       - 'cases/lib/drivers/**'
       - 'cases/lib/process.ts'
+      - 'cases/lib/resources.ts'
       - 'cases/lib/verify.ts'
       - 'cases/lib/checksum.ts'
       - 'scripts/build-reliability-table.ts'
@@ -360,6 +362,13 @@ jobs:
             # finishes its last line and the link would join the notes.
             echo
             echo
+            if [ -f /tmp/reliability-head-cost.md ]; then
+              echo "### Cost at the head"
+              echo
+              cat /tmp/reliability-head-cost.md
+              echo
+              echo
+            fi
             echo "[Full output]($RUN_URL) is in the workflow run logs."
             echo "[What each check means](./reliability/README.md)."
           } > /tmp/reliability-comment.md

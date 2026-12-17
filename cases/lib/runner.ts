@@ -44,11 +44,17 @@ import {
   type Snapshot,
 } from "./drivers/index.ts";
 import { fetchChainHeight } from "./hypersync.ts";
-import { psql, sleep } from "./process.ts";
-import { type BenchmarkResult, toTableRow, unsupportedResult } from "./result.ts";
+import { measureStarted, psql, sleep } from "./process.ts";
+import { databasePort, ResourceMeter } from "./resources.ts";
+import {
+  type BenchmarkResult,
+  type RunCost,
+  toTableRow,
+  unsupportedResult,
+} from "./result.ts";
 import { startRpcMock, type RpcMock } from "./rpc-mock.ts";
 import { buildTable, formatBytes, formatRate } from "./table.ts";
-import { verify, type Verification } from "./verify.ts";
+import { resolveEntityTables, verify, type Verification } from "./verify.ts";
 
 // ── Constants ──────────────────────────────────────────────────────────
 
@@ -129,6 +135,37 @@ interface PhaseOutcome {
   elapsedS: number;
   /** Reached the end block (or the expected event count) before running out of time. */
   completed: boolean;
+  /** What the phase cost, when the case measures it. */
+  cost?: RunCost;
+  /** Remove what measuring left behind. Call once the driver has stopped. */
+  release(): void;
+}
+
+/** What a phase measures besides progress, on the case that measures cost. */
+interface CostProbe {
+  config: CaseConfig;
+  /** Counts the tool's RPC traffic, reset before the phase. */
+  mock: RpcMock | null;
+  /** When the tool's phase began: containers created since are its own. */
+  since: number;
+}
+
+/**
+ * Rows of the case's aggregated entities - the state a tool holds, as opposed
+ * to the events it has written once. Read before the tool is stopped, so it is
+ * the state behind the memory measured alongside it.
+ */
+async function countStateRows(driver: Driver, config: CaseConfig): Promise<number | null> {
+  const specs = config.entities.filter((e) => !config.eventEntities.includes(e.key));
+  if (specs.length === 0) return null;
+  const sql = driver.store?.sql ?? ((query: string) => psql(driver.dbUrl, query));
+  try {
+    const tables = await resolveEntityTables(sql, specs, driver.store?.dialect);
+    const counts = tables.map((t) => `(SELECT count(*) FROM ${t.qualified})`).join(" + ");
+    return Number(await sql(`SELECT ${counts}`)) || 0;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -146,11 +183,24 @@ async function runPhase(
     targetBlocks: number;
     targetEvents: number;
     maxSeconds: number;
-  }
+  },
+  cost?: CostProbe
 ): Promise<PhaseOutcome> {
   const { targetBlocks, targetEvents, maxSeconds } = opts;
 
-  await driver.launch();
+  // Started before the launch, so the tool's first process is born measured
+  // and the meter's span covers the rate's: from launch to the last reading.
+  const meter = cost
+    ? ResourceMeter.create({ since: cost.since, databasePort: databasePort(driver.dbUrl) })
+    : null;
+  await meter?.start();
+  measureStarted(meter);
+  try {
+    await driver.launch();
+  } catch (err) {
+    measureStarted(null);
+    throw err;
+  }
   const startedAt = performance.now();
   const deadline = startedAt + maxSeconds * 1_000;
 
@@ -264,13 +314,62 @@ async function runPhase(
   const elapsedS = (performance.now() - startedAt) / 1_000;
   const completed = reachedTarget(last);
 
+  measureStarted(null);
+  let runCost: RunCost | undefined;
+  if (cost) {
+    const resources = (await meter?.stop()) ?? null;
+    const rpc = cost.mock?.stats() ?? null;
+    runCost = {
+      events: last.events,
+      blocks: last.blocks,
+      resources,
+      rpc: rpc && {
+        calls: Object.values(rpc.methods).reduce((a, b) => a + b, 0),
+        methods: rpc.methods,
+        batches: rpc.batches,
+        bytesServed: rpc.bytesServed,
+      },
+      stateRows: await countStateRows(driver, cost.config),
+    };
+    reportCost(runCost);
+  }
+
   return {
     blocks: last.blocks,
     events: last.events,
     rows: last.rows,
     elapsedS,
     completed,
+    ...(runCost ? { cost: runCost } : {}),
+    release: () => meter?.close(),
   };
+}
+
+/** One line per measured phase, so a run's log says what its row will. */
+function reportCost(cost: RunCost) {
+  const r = cost.resources;
+  const mb = (bytes: number | null) => (bytes === null ? "?" : `${Math.round(bytes / 2 ** 20)} MB`);
+  console.log(
+    r
+      ? `  Cost: ${r.cpuSeconds.indexer.toFixed(1)} CPU-s indexer + ` +
+          `${r.cpuSeconds.database?.toFixed(1) ?? "?"} CPU-s database over ${r.seconds.toFixed(0)}s; ` +
+          `peak memory ${mb(r.peakMemoryBytes.indexer)} + ${mb(r.peakMemoryBytes.database)}`
+      : "  Cost: CPU and memory not measured"
+  );
+  if (cost.rpc) {
+    const top = Object.entries(cost.rpc.methods)
+      .sort((a, b) => b[1] - a[1])
+      .map(([method, n]) => `${method} ${n.toLocaleString("en-US")}`)
+      .join(", ");
+    console.log(
+      `  RPC: ${cost.rpc.calls.toLocaleString("en-US")} calls` +
+        (top ? ` (${top})` : "") +
+        `, ${cost.rpc.batches.toLocaleString("en-US")} batches, ${mb(cost.rpc.bytesServed)} served`
+    );
+  }
+  if (cost.stateRows !== null) {
+    console.log(`  State held: ${cost.stateRows.toLocaleString("en-US")} rows`);
+  }
 }
 
 // ── Benchmark ──────────────────────────────────────────────────────────
@@ -359,6 +458,7 @@ function buildResult(
     rangeSeconds: number | null;
     windowSeconds: number | null;
     windowRuns?: BenchmarkResult["windowRuns"];
+    cost?: RunCost;
   }
 ): BenchmarkResult {
   const { seconds } = parts;
@@ -375,6 +475,7 @@ function buildResult(
     rangeSeconds: parts.rangeSeconds,
     windowSeconds: parts.windowSeconds,
     ...(parts.windowRuns ? { windowRuns: parts.windowRuns } : {}),
+    ...(parts.cost ? { cost: parts.cost } : {}),
   };
 }
 
@@ -439,15 +540,21 @@ async function benchmarkIndexer(
       `(${expected.totalEvents.toLocaleString("en-US")} events expected)\n`
   );
 
+  const phaseASince = Date.now();
   await phaseA.prepare();
   mock?.reset();
-  const rangeRun = await runPhase(phaseA, {
-    name,
-    targetBlocks: rangeTargetBlocks,
-    targetEvents: expected.totalEvents,
-    maxSeconds: PHASE_A_TIMEOUT_S,
-  });
+  const rangeRun = await runPhase(
+    phaseA,
+    {
+      name,
+      targetBlocks: rangeTargetBlocks,
+      targetEvents: expected.totalEvents,
+      maxSeconds: PHASE_A_TIMEOUT_S,
+    },
+    config.cost ? { config, mock, since: phaseASince } : undefined
+  );
   await phaseA.stop();
+  rangeRun.release();
   reportCalls(mock);
 
   console.log(
@@ -536,14 +643,11 @@ async function benchmarkIndexer(
       throughputSource: "range",
       rangeSeconds: rangeRun.completed ? rangeRun.elapsedS : null,
       windowSeconds: null,
+      cost: rangeRun.cost,
     });
   }
 
-  const windowRuns: {
-    eventsPerSec: number;
-    blocksPerSec: number;
-    seconds: number;
-  }[] = [];
+  const windowRuns: NonNullable<BenchmarkResult["windowRuns"]> = [];
 
   for (let attempt = 1; attempt <= throughputRuns; attempt++) {
     const phaseB = factory({ config, rpcUrl, endBlock: headEndBlock });
@@ -557,6 +661,7 @@ async function benchmarkIndexer(
       )}\n`
     );
 
+    const phaseBSince = Date.now();
     await phaseB.prepare();
     mock?.reset();
     const windowRun = await runPhase(phaseB, {
@@ -572,7 +677,7 @@ async function benchmarkIndexer(
           : headEndBlock) - config.startBlock,
       targetEvents: Number.POSITIVE_INFINITY,
       maxSeconds: windowS,
-    });
+    }, config.cost ? { config, mock, since: phaseBSince } : undefined);
     // Reaching the end block is a legitimate way for a run to finish — a case
     // may pin one close enough to get to — and that leaves `completed` set.
     // Exiting *without* it means the indexer died, and whatever partial work it
@@ -580,6 +685,7 @@ async function benchmarkIndexer(
     // from a broken run.
     const died = phaseB.exited() && !windowRun.completed;
     await phaseB.stop();
+    windowRun.release();
     reportCalls(mock);
     await phaseB.cleanup();
     activeDriver = null;
@@ -634,6 +740,7 @@ async function benchmarkIndexer(
       eventsPerSec: seconds > 0 ? windowRun.events / seconds : 0,
       blocksPerSec: seconds > 0 ? windowRun.blocks / seconds : 0,
       seconds,
+      ...(windowRun.cost ? { cost: windowRun.cost } : {}),
     };
     windowRuns.push(run);
     console.log(
@@ -658,6 +765,7 @@ async function benchmarkIndexer(
       throughputSource: "range",
       rangeSeconds: rangeRun.elapsedS,
       windowSeconds: null,
+      cost: rangeRun.cost,
     });
   }
 
@@ -686,6 +794,7 @@ async function benchmarkIndexer(
     rangeSeconds: rangeRun.elapsedS,
     windowSeconds: best.seconds,
     windowRuns,
+    cost: best.cost,
   });
 }
 
@@ -751,7 +860,8 @@ async function run(config: CaseConfig) {
     }
   }
 
-  const windowS = parseWindowSeconds();
+  // The cost case fixes its own window: see `cost` in ./case.ts.
+  const windowS = config.cost?.windowSeconds ?? parseWindowSeconds();
   const throughputRuns = parseThroughputRuns();
 
   const apiToken = process.env.ENVIO_API_TOKEN;
@@ -782,9 +892,12 @@ async function run(config: CaseConfig) {
   // benchmark's own, which answers those reads and relays everything else. One
   // endpoint serves the whole run: it holds no per-indexer state, and standing
   // it up per phase would only add ways for a port to still be in use.
-  const mock = config.ethCall
-    ? await startRpcMock(upstreamRpcUrl, config.ethCall)
-    : null;
+  // The cost case routes every tool's RPC through the same endpoint, as a
+  // plain relay, so the calls each one makes can be counted.
+  const mock =
+    config.ethCall || config.cost
+      ? await startRpcMock(upstreamRpcUrl, config.ethCall ?? null)
+      : null;
   activeMock = mock;
   const rpcUrl = mock?.url ?? upstreamRpcUrl;
 

@@ -101,7 +101,7 @@ jobs:
             INDEXERS_JSON=$(echo "$INDEXERS" | tr ' ' '\n' | grep -v '^$' | jq -R . | jq -sc .)
           fi
           if [ -z "$CASES" ]; then
-            CASES_JSON='["erc20-account-balances","erc20-transfer-events","erc20-allowance-calls","safe-factory-registrations","uniswap-hourly-snapshots","solana-spl-transfers"]'
+            CASES_JSON='["erc20-account-balances","erc20-transfer-events","erc20-allowance-calls","safe-factory-registrations","uniswap-hourly-snapshots","solana-spl-transfers","usdc-account-balances"]'
           else
             CASES_JSON=$(echo "$CASES" | tr ' ' '\n' | grep -v '^$' | jq -R . | jq -sc .)
           fi
@@ -119,12 +119,12 @@ jobs:
           # Scenarios run one after another, which needs one `needs`-chained job
           # per scenario in benchmark-round.yml — GitHub cannot order a matrix.
           # That makes the number of scenario slots fixed: adding a seventh
-          # scenario means adding a seventh `scenario-N` job (and its inputs)
+          # scenario means adding an eighth `scenario-N` job (and its inputs)
           # there, and passing it from each round below. Fail loudly rather
           # than silently dropping the extra scenario from the run and from
           # the table.
-          if [ "$COUNT" -gt 6 ]; then
-            echo "Only 6 scenarios can run per workflow run; add a scenario-N job to benchmark-round.yml." >&2
+          if [ "$COUNT" -gt 7 ]; then
+            echo "Only 7 scenarios can run per workflow run; add a scenario-N job to benchmark-round.yml." >&2
             exit 1
           fi
 
@@ -198,12 +198,12 @@ jobs:
           echo "partial=$PARTIAL" >> "$GITHUB_OUTPUT"
           echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
 
-          # One slot per `scenario-N` job in benchmark-round.yml, always six,
+          # One slot per `scenario-N` job in benchmark-round.yml, always seven,
           # so a round can index them without bounds checks. A slot with no
           # case is skipped by that job's `if`, so the loop covers a run with
           # fewer scenarios than slots without special-casing it.
           SLOTS='[]'
-          for N in 1 2 3 4 5 6; do
+          for N in 1 2 3 4 5 6 7; do
             CASE_N=$(echo "$CASES_JSON" | jq -r --argjson i "$((N - 1))" '.[$i] // ""')
             if [ -n "$SCOPE" ]; then
               INDEXERS_N=$(echo "$SCOPE" | jq -c --arg c "$CASE_N" '.indexers[$c] // []')
@@ -511,6 +511,13 @@ jobs:
                 echo "_No results collected._"
               fi
               echo
+              # The running-cost table, on the case that measures it.
+              if [ -f "/tmp/benchmark-cost-${CASE}.md" ]; then
+                echo "#### What it took to run"
+                echo
+                cat "/tmp/benchmark-cost-${CASE}.md"
+                echo
+              fi
             done
 
             echo "[Full output]($RUN_URL) is available in the workflow run logs."
@@ -555,14 +562,23 @@ jobs:
               TABLE="/tmp/benchmark-readme-${CASE}.md"
               [ -f "$TABLE" ] || continue
 
-              # Replace content between this case's markers with the new table
-              awk -v start="<!-- BENCHMARK:${CASE}:START -->" \
-                  -v end="<!-- BENCHMARK:${CASE}:END -->" \
-                  -v tablefile="$TABLE" '
-                $0 ~ start { print; while ((getline line < tablefile) > 0) print line; skip=1; next }
-                $0 ~ end { skip=0 }
-                !skip { print }
-              ' README.md > README.tmp && mv README.tmp README.md
+              # Replace what is between a pair of this case's markers with a
+              # table: the speed table always, and the running-cost table on
+              # the case that has one.
+              replace_between() {
+                awk -v start="<!-- $1:${CASE}:START -->" \
+                    -v end="<!-- $1:${CASE}:END -->" \
+                    -v tablefile="$2" '
+                  $0 ~ start { print; while ((getline line < tablefile) > 0) print line; skip=1; next }
+                  $0 ~ end { skip=0 }
+                  !skip { print }
+                ' README.md > README.tmp && mv README.tmp README.md
+              }
+              replace_between BENCHMARK "$TABLE"
+              COST_TABLE="/tmp/benchmark-cost-readme-${CASE}.md"
+              if [ -f "$COST_TABLE" ]; then
+                replace_between COST "$COST_TABLE"
+              fi
               CHANGED=1
             done
 

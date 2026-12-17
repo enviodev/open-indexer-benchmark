@@ -47,6 +47,10 @@ jobs:
           node-version: 24
       - run: node scripts/test-scope.ts
       - run: node scripts/test-tables.ts
+      # The resource meter, against a load whose cost is known: a process the
+      # harness starts and a container. Runs here because this is the machine
+      # the benchmark runs on - the same cgroups, the same passwordless sudo.
+      - run: node scripts/test-resources.ts
       # How a run's rounds become one published row, and when the gate holds
       # one back - which otherwise only ever executes on a push to main.
       - run: node scripts/test-aggregate.ts

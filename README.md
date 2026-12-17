@@ -113,6 +113,14 @@ Each cell is the checks a tool passed out of the checks it was asked. The number
 
 [What every check means, and how to run it →](./reliability/README.md)
 
+#### Cost at the head
+
+What each tool uses to keep up once it has caught up: the [replayed Base](./reliability/README.md#block-to-row-base) of the head latency column, a minute of a real chain's traffic at five blocks a second. Backfill is paid once; this is paid every hour the indexer runs. Every figure is per replayed block, with the tool and its database apart. Every tool reads the same generated chain over RPC and a WebSocket here, including those whose backfill rows read HyperSync or SQD Network.
+
+<!-- HEAD-COST:START -->
+_Not measured yet._
+<!-- HEAD-COST:END -->
+
 
 ### State Aggregation
 
@@ -275,6 +283,23 @@ Every USDC transfer on Solana, through the chain's busiest program. Solana makes
 <!-- BENCHMARK:solana-spl-transfers:END -->
 
 [How this case works, and how to run it →](./cases/solana-spl-transfers/README.md)
+
+
+### Running Cost
+
+What does it take to run? The State Aggregation logic again, on USDC — the busiest ERC-20 there is, so the window never runs out of chain and the balance table keeps growing — with what each tool used to produce its rate measured alongside it: CPU and memory for the tool and its database, the state it was holding, and every RPC call it made. Five-minute windows, because memory is still climbing at a hundred seconds.
+
+<!-- BENCHMARK:usdc-account-balances:START -->
+_Not measured yet._
+<!-- BENCHMARK:usdc-account-balances:END -->
+
+What it took to run, over the same run as the rate above. CPU and memory are split into the tool and its database; RPC calls are counted on their way to the endpoint, a batch counted as the calls in it.
+
+<!-- COST:usdc-account-balances:START -->
+_Not measured yet._
+<!-- COST:usdc-account-balances:END -->
+
+[What each column means, and how it is measured →](./METHODOLOGY.md) · [How this case works, and how to run it →](./cases/usdc-account-balances/README.md)
 
 
 ## Sentio Benchmark Cases, May 2025

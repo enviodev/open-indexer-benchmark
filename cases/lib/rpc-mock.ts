@@ -77,6 +77,15 @@ export interface RpcMockStats {
   peakInFlight: number;
   /** Requests forwarded upstream, contract calls aside. */
   upstream: number;
+  /**
+   * Every JSON-RPC call the tool made, by method. A batch of fifty is fifty
+   * calls here: what a provider serves, and bills, is the calls.
+   */
+  methods: Record<string, number>;
+  /** HTTP requests that carried a batch rather than a single call. */
+  batches: number;
+  /** Bytes of response the tool was sent. */
+  bytesServed: number;
 }
 
 export interface RpcMock {
@@ -178,9 +187,14 @@ function decodeCall(
   return { to: tx.to.toLowerCase(), data, block };
 }
 
+/**
+ * Start the endpoint. Without an interceptor it is a plain relay that counts
+ * what passes through it, which is how a case measures the RPC traffic a tool
+ * makes.
+ */
 export async function startRpcMock(
   upstream: string,
-  interceptor: EthCallInterceptor
+  interceptor: EthCallInterceptor | null
 ): Promise<RpcMock> {
   const target = new URL(upstream);
   const secure = target.protocol === "https:";
@@ -197,11 +211,14 @@ export async function startRpcMock(
   let upstreamRequests = 0;
   let inFlight = 0;
   let peakInFlight = 0;
+  let methods: Record<string, number> = {};
+  let batches = 0;
+  let bytesServed = 0;
 
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   /** Answer one intercepted call, after its wait. */
-  async function serve(req: RpcRequest): Promise<object> {
+  async function serve(req: RpcRequest, interceptor: EthCallInterceptor): Promise<object> {
     const call = decodeCall(req.params);
     if (typeof call === "string") {
       rejected++;
@@ -330,7 +347,12 @@ export async function startRpcMock(
       }
 
       const batch = Array.isArray(payload) ? payload : [payload];
-      const isCall = batch.map((entry) => entry?.method === "eth_call");
+      if (Array.isArray(payload)) batches++;
+      for (const entry of batch) {
+        const method = typeof entry?.method === "string" ? entry.method : "(none)";
+        methods[method] = (methods[method] ?? 0) + 1;
+      }
+      const isCall = batch.map((entry) => interceptor !== null && entry?.method === "eth_call");
 
       try {
         // Nothing to intercept: hand the whole request over untouched. This is
@@ -339,6 +361,7 @@ export async function startRpcMock(
         // indexer's traffic should not be measuring this process.
         if (!isCall.some(Boolean)) {
           const relayed = await proxy(raw);
+          bytesServed += Buffer.byteLength(relayed.body);
           res.writeHead(relayed.status, JSON_HEADERS).end(relayed.body);
           return;
         }
@@ -381,12 +404,13 @@ export async function startRpcMock(
         await Promise.all([
           relayed,
           ...batch.map(async (entry, i) => {
-            if (isCall[i]) answers[i] = await serve(entry);
+            if (isCall[i]) answers[i] = await serve(entry, interceptor!);
           }),
         ]);
 
-        const body = Array.isArray(payload) ? answers : answers[0];
-        res.writeHead(200, JSON_HEADERS).end(JSON.stringify(body));
+        const body = JSON.stringify(Array.isArray(payload) ? answers : answers[0]);
+        bytesServed += Buffer.byteLength(body);
+        res.writeHead(200, JSON_HEADERS).end(body);
       } catch (err: any) {
         res
           .writeHead(502, JSON_HEADERS)
@@ -410,11 +434,22 @@ export async function startRpcMock(
 
   return {
     url: `http://127.0.0.1:${MOCK_PORT}`,
-    stats: () => ({ calls, rejected, peakInFlight, upstream: upstreamRequests }),
+    stats: () => ({
+      calls,
+      rejected,
+      peakInFlight,
+      upstream: upstreamRequests,
+      methods: { ...methods },
+      batches,
+      bytesServed,
+    }),
     reset() {
       calls = 0;
       rejected = 0;
       upstreamRequests = 0;
+      methods = {};
+      batches = 0;
+      bytesServed = 0;
       peakInFlight = inFlight;
     },
     close: () =>

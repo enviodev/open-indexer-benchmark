@@ -786,6 +786,39 @@ export const SCENARIOS: Scenario[] = [
         unit: "",
         detail: "Requests the tool made per replayed block, over HTTP and the WebSocket.",
       },
+      {
+        id: "base-calls-per-block",
+        label: "calls per block",
+        unit: "",
+        detail:
+          "JSON-RPC calls the tool made per replayed block, a batch counted as the calls in it. What a provider serves, and bills, is the calls; requests per block counts the round trips they took.",
+      },
+      {
+        id: "base-cpu-ms-per-block",
+        label: "CPU per block",
+        unit: "ms",
+        detail:
+          "CPU milliseconds the tool used per replayed block: every process the harness started for it, moved into a cgroup of its own before it ran, and every container it started other than its database. Read from the kernel's counters over the replay alone.",
+      },
+      {
+        id: "base-db-cpu-ms-per-block",
+        label: "database CPU per block",
+        unit: "ms",
+        detail: "CPU milliseconds the tool's database container used per replayed block, over the same replay.",
+      },
+      {
+        id: "base-memory-mb",
+        label: "peak memory",
+        unit: "MB",
+        detail:
+          "The tool's largest working set over the replay, sampled every half second: what its cgroups held minus the file cache they could give back.",
+      },
+      {
+        id: "base-db-memory-mb",
+        label: "database peak memory",
+        unit: "MB",
+        detail: "Its database container's largest working set over the same replay.",
+      },
     ],
   },
 ];

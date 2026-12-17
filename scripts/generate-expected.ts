@@ -21,6 +21,7 @@ const ALL_CASES = [
   "erc20-allowance-calls",
   "solana-spl-transfers",
   "uniswap-hourly-snapshots",
+  "usdc-account-balances",
 ];
 
 async function loadCase(name: string): Promise<CaseConfig> {

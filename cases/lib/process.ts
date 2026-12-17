@@ -6,6 +6,9 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, type ChildProcess } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -110,6 +113,59 @@ export function exec(
   });
 }
 
+/** Run a command to completion and hand back what it printed. */
+export function execCapture(cmd: string, args: string[]): Promise<string> {
+  return new Promise((res, rej) => {
+    const refused = refusal(cmd);
+    if (refused) return rej(refused);
+    const p = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    adopt(p);
+    let stdout = "";
+    let stderr = "";
+    p.stdout?.on("data", (chunk: Buffer) => (stdout += chunk.toString()));
+    p.stderr?.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    p.on("error", rej);
+    p.on("exit", (code) =>
+      code === 0 ? res(stdout) : rej(new Error(`"${cmd}" exited with code ${code}: ${stderr.trim()}`))
+    );
+  });
+}
+
+/** Where `start` puts the processes it launches, while a window is measured. */
+interface ProcessGroup {
+  adopt(pid: number): void;
+}
+
+let measuredGroup: ProcessGroup | null = null;
+
+/**
+ * Have every process `start` launches from now on join `group` before it runs,
+ * or stop doing so with null. See ./resources.ts.
+ */
+export function measureStarted(group: ProcessGroup | null) {
+  measuredGroup = group;
+}
+
+let gateCount = 0;
+
+/**
+ * The command `start` spawns. While a window is measured it is wrapped in a
+ * shell that waits for a file to appear and then execs the real command, so
+ * the process can be moved into its cgroup before the command runs its first
+ * instruction - a process moved after it has forked leaves its children
+ * behind, and `pnpm` forks within milliseconds. The exec keeps the pid, so
+ * signals and the process group are the command's own, as without the gate.
+ */
+function gated(cmd: string, args: string[]): { cmd: string; args: string[]; gate: string | null } {
+  if (!measuredGroup) return { cmd, args, gate: null };
+  const gate = join(tmpdir(), `open-indexer-benchmark-gate-${process.pid}-${++gateCount}`);
+  return {
+    cmd: "sh",
+    args: ["-c", 'while [ ! -e "$0" ]; do sleep 0.01; done; rm -f "$0"; exec "$@"', gate, cmd, ...args],
+    gate,
+  };
+}
+
 /** Spawn a long-running process, forwarding output with an indent. */
 export function start(
   cmd: string,
@@ -119,7 +175,21 @@ export function start(
 ): ChildProcess {
   const refused = refusal(cmd);
   if (refused) throw refused;
-  const p = spawn(cmd, args, { cwd, stdio: "pipe", detached: true, env });
+  const launch = gated(cmd, args);
+  const p = spawn(launch.cmd, launch.args, { cwd, stdio: "pipe", detached: true, env });
+  if (launch.gate) {
+    try {
+      if (p.pid) measuredGroup?.adopt(p.pid);
+    } catch (err) {
+      console.log(
+        `  Could not measure ${cmd}: ${String((err as Error)?.message ?? err).split("\n")[0]}`
+      );
+    } finally {
+      // Released whatever happened: a process the meter could not move is a
+      // gap in the figures, never a reason not to run the tool.
+      writeFileSync(launch.gate, "");
+    }
+  }
   adopt(p);
   started.add(p);
   p.on("close", () => started.delete(p));

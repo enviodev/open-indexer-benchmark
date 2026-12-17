@@ -1,0 +1,22 @@
+{
+  "name": "envio-usdc-account-balances",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "codegen": "envio codegen",
+    "dev": "envio dev",
+    "start": "envio start",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "6.0.3",
+    "vitest": "4.1.6"
+  },
+  "dependencies": {
+    "envio": "3.19.0"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
