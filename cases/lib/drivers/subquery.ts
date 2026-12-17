@@ -19,6 +19,22 @@ const DB_SCHEMA = "app";
 /** The compose service running the node, as every case's compose file names it. */
 const INDEXER_SERVICE = "subquery-node";
 
+/**
+ * Remove the database files an earlier run left in `.data`. Postgres writes
+ * them through a bind mount as the container's root, so on Linux the runner's
+ * user cannot delete them and a second run of the same case (a throughput
+ * window after the verification range) would fail to start. Docker can.
+ */
+async function removeDatabaseFiles(dir: string) {
+  const data = resolve(dir, ".data");
+  try {
+    rmSync(data, { recursive: true, force: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EACCES") throw error;
+    await exec("docker", ["run", "--rm", "-v", `${dir}:/case`, "alpine", "rm", "-rf", "/case/.data"], dir);
+  }
+}
+
 export const subqueryDriver: DriverFactory = ({ config, rpcUrl, endBlock }) => {
   const dir = resolve(config.dir, "subquery");
   const env = {
@@ -39,7 +55,7 @@ export const subqueryDriver: DriverFactory = ({ config, rpcUrl, endBlock }) => {
     dbUrl: SUBQUERY_DB_URL,
     async prepare() {
       console.log("Cleaning subquery cache...");
-      rmSync(resolve(dir, ".data"), { recursive: true, force: true });
+      await removeDatabaseFiles(dir);
       rmSync(resolve(dir, "dist"), { recursive: true, force: true });
       rmSync(resolve(dir, "src/types"), { recursive: true, force: true });
 
