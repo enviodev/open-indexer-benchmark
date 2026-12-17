@@ -98,7 +98,9 @@ if (!docker) {
   execFileSync("docker", [
     "run", "-d", "--name", name, "--shm-size=256m", "postgres:17-alpine", "sh", "-c",
     "head -c 209715200 /dev/zero > /dev/shm/held; " +
-      "end=$(( $(date +%s) + 2 )); while [ $(date +%s) -lt $end ]; do :; done; sleep 60",
+      // timeout bounds the busy loop at 2 s exactly; a loop polling
+      // `date +%s` forks each pass and ends on a whole-second boundary.
+      "timeout 2 sh -c 'while :; do :; done'; sleep 60",
   ], { stdio: "ignore" });
   await sleep(6_000);
   const containerUsage = await containerMeter.stop();
