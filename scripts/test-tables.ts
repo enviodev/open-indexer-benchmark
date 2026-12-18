@@ -240,7 +240,7 @@ check(
 
 // ── The running-cost table ─────────────────────────────────────────────
 
-// Every figure is divided by the run it came from: 2M events and 400k blocks.
+// Totals for the cost range, the same work for every tool.
 const MB = 2 ** 20;
 const costed = result({
   name: "Envio Indexer",
@@ -249,34 +249,29 @@ const costed = result({
   sourceUrl: HYPERSYNC,
   eventsPerSec: 16_887,
   cost: {
-    events: 2_000_000,
-    blocks: 400_000,
+    completed: true,
+    seconds: 95.4,
+    limitSeconds: 1_800,
     resources: {
-      seconds: 300,
+      seconds: 95.4,
       cpuSeconds: { indexer: 22, database: 12 },
       peakMemoryBytes: { indexer: 520 * MB, database: 130 * MB, total: 640 * MB },
     },
-    rpc: {
-      calls: 1_200,
-      methods: { eth_getBlockByNumber: 1_000, eth_blockNumber: 150, eth_chainId: 50 },
-      batches: 3,
-      bytesServed: 1_000_000,
-    },
-    stateRows: 1_204_331,
+    requests: { eth_chainId: 1, "HyperSync query": 14, "HyperSync height": 3, eth_blockNumber: 3 },
+    uncounted: null,
   },
 });
 const costRow = toCostRow(costed)!;
 check(
-  "a cost row divides by its own run and splits tool from database",
+  "a cost row gives totals, splits tool from database, and lists every request",
   JSON.stringify(costRow.cells) ===
     JSON.stringify({
       tool: "[Envio Indexer](https://envio.dev)",
       source: `[HyperSync](${HYPERSYNC})`,
-      cpu: "17.0 s (11.0 s + 6.0 s)",
+      time: "1 min 35 s",
+      cpu: "34.0 s (22.0 s + 12.0 s)",
       memory: "640 MB (520 MB + 130 MB)",
-      state: "1.2M rows",
-      rpc: "3.0",
-      methods: "eth_getBlockByNumber 2.5, eth_blockNumber 0.38, eth_chainId 0.13",
+      requests: "HyperSync query 14 · eth_blockNumber 3 · HyperSync height 3 · eth_chainId 1",
     }),
   JSON.stringify(costRow.cells)
 );
@@ -285,24 +280,57 @@ const unmeasured = toCostRow(
   result({
     name: "Ponder",
     cost: {
-      events: 1_000,
-      blocks: 100,
+      completed: true,
+      seconds: 1_250,
+      limitSeconds: 1_800,
       resources: {
-        seconds: 300,
-        cpuSeconds: { indexer: 3, database: null },
+        seconds: 1_250,
+        cpuSeconds: { indexer: 3_000, database: null },
         peakMemoryBytes: { indexer: 300 * MB, database: null, total: 300 * MB },
       },
-      rpc: null,
-      stateRows: null,
+      requests: {},
+      uncounted: "HyperSync",
     },
   })
 )!;
 check(
-  "a database that was not found reads as not measured, never as free",
-  unmeasured.cells.cpu === "3,000 s (database not measured)" &&
-    unmeasured.cells.memory === "300 MB (database not measured)" &&
-    unmeasured.cells.rpc === "—",
+  "a database or source that was not measured says so, never reads as free",
+  JSON.stringify(unmeasured.cells) ===
+    JSON.stringify({
+      tool: "[Ponder](https://example.test)",
+      source: `[RPC](${HYPERRPC})`,
+      time: "20 min 50 s",
+      cpu: "3,000 s (database not measured)",
+      memory: "300 MB (database not measured)",
+      requests: "HyperSync not counted",
+    }),
   JSON.stringify(unmeasured.cells)
+);
+const unfinished = toCostRow(
+  result({
+    name: "SubQuery",
+    cost: {
+      completed: false,
+      seconds: 1_800,
+      limitSeconds: 1_800,
+      resources: null,
+      requests: { eth_getLogs: 40 },
+      uncounted: null,
+    },
+  })
+)!;
+check(
+  "a tool that did not finish the range shows no part-way figures",
+  JSON.stringify(unfinished.cells) ===
+    JSON.stringify({
+      tool: "[SubQuery](https://example.test)",
+      source: `[RPC](${HYPERRPC})`,
+      time: "did not finish in 30 min",
+      cpu: "—",
+      memory: "—",
+      requests: "—",
+    }),
+  JSON.stringify(unfinished.cells)
 );
 check("a result without cost has no cost row", toCostRow(result({ name: "Rindexer" })) === null);
 

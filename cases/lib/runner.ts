@@ -14,6 +14,10 @@
 //     fraction of the range, with the fraction named and its storage scaled to
 //     what the whole range would have cost — a partial result rather than none.
 //
+//     On the case that measures running cost, this is also the run the cost is
+//     measured over: the same fixed work for every tool, with a longer limit of
+//     the case's own, and every request to a source counted by a relay.
+//
 //   Phase B (throughput) — only for indexers that finished phase A in under
 //     the benchmark window. Wipe state and re-run with an end block just below
 //     the chain head, stopping at whichever comes first: the window elapsing or
@@ -53,8 +57,9 @@ import {
   unsupportedResult,
 } from "./result.ts";
 import { startRpcMock, type RpcMock } from "./rpc-mock.ts";
+import { sqdGatewayUrl, startHyperSyncRelay, startSqdRelay, type SourceRelay } from "./source-relay.ts";
 import { buildTable, formatBytes, formatRate } from "./table.ts";
-import { resolveEntityTables, verify, type Verification } from "./verify.ts";
+import { verify, type Verification } from "./verify.ts";
 
 // ── Constants ──────────────────────────────────────────────────────────
 
@@ -72,6 +77,21 @@ const HEAD_OFFSET = 500;
  * instead of reporting nothing at all.
  */
 const PHASE_A_TIMEOUT_S = 300;
+
+/**
+ * The Ethereum sources the cost case's relays stand in front of. The tools
+ * reach the same ones directly in every other run; Squid's processor names its
+ * gateway itself.
+ */
+const HYPERSYNC_URL = "https://1.hypersync.xyz";
+const SQD_GATEWAY_URL = "https://v2.archive.subsquid.io/network/ethereum-mainnet";
+
+/** Where a tool reaches its sources, for the run a case measures cost on. */
+interface CostEndpoints {
+  rpcUrl: string;
+  hypersync: SourceRelay;
+  sqd: SourceRelay;
+}
 
 /**
  * How many throughput windows to run for indexers fast enough to get one, unless
@@ -103,10 +123,13 @@ const SETTLE_READS = 6;
 
 let activeDriver: Driver | null = null;
 let activeMock: RpcMock | null = null;
+let activeRelays: SourceRelay[] = [];
 
 async function cleanup() {
   const mock = activeMock;
   activeMock = null;
+  const relays = activeRelays;
+  activeRelays = [];
   if (activeDriver) {
     const driver = activeDriver;
     activeDriver = null;
@@ -123,6 +146,11 @@ async function cleanup() {
   try {
     await mock?.close();
   } catch {}
+  for (const relay of relays) {
+    try {
+      await relay.close();
+    } catch {}
+  }
 }
 
 // ── Phase execution ────────────────────────────────────────────────────
@@ -143,29 +171,16 @@ interface PhaseOutcome {
 
 /** What a phase measures besides progress, on the case that measures cost. */
 interface CostProbe {
-  config: CaseConfig;
-  /** Counts the tool's RPC traffic, reset before the phase. */
+  /** Counts the tool's RPC calls, reset before the phase. */
   mock: RpcMock | null;
+  /** Count its HyperSync and SQD Network requests, reset before the phase. */
+  relays: SourceRelay[];
   /** When the tool's phase began: containers created since are its own. */
   since: number;
-}
-
-/**
- * Rows of the case's aggregated entities - the state a tool holds, as opposed
- * to the events it has written once. Read before the tool is stopped, so it is
- * the state behind the memory measured alongside it.
- */
-async function countStateRows(driver: Driver, config: CaseConfig): Promise<number | null> {
-  const specs = config.entities.filter((e) => !config.eventEntities.includes(e.key));
-  if (specs.length === 0) return null;
-  const sql = driver.store?.sql ?? ((query: string) => psql(driver.dbUrl, query));
-  try {
-    const tables = await resolveEntityTables(sql, specs, driver.store?.dialect);
-    const counts = tables.map((t) => `(SELECT count(*) FROM ${t.qualified})`).join(" + ");
-    return Number(await sql(`SELECT ${counts}`)) || 0;
-  } catch {
-    return null;
-  }
+  /** The time the tool is given to finish the range. */
+  limitSeconds: number;
+  /** A source the tool reads from that it could not be pointed at a relay for. */
+  uncounted: string | null;
 }
 
 /**
@@ -318,18 +333,15 @@ async function runPhase(
   let runCost: RunCost | undefined;
   if (cost) {
     const resources = (await meter?.stop()) ?? null;
-    const rpc = cost.mock?.stats() ?? null;
+    const requests: Record<string, number> = { ...(cost.mock?.stats().methods ?? {}) };
+    for (const relay of cost.relays) Object.assign(requests, relay.requests());
     runCost = {
-      events: last.events,
-      blocks: last.blocks,
+      completed,
+      seconds: elapsedS,
+      limitSeconds: cost.limitSeconds,
       resources,
-      rpc: rpc && {
-        calls: Object.values(rpc.methods).reduce((a, b) => a + b, 0),
-        methods: rpc.methods,
-        batches: rpc.batches,
-        bytesServed: rpc.bytesServed,
-      },
-      stateRows: await countStateRows(driver, cost.config),
+      requests,
+      uncounted: cost.uncounted,
     };
     reportCost(runCost);
   }
@@ -356,20 +368,11 @@ function reportCost(cost: RunCost) {
           `peak memory ${mb(r.peakMemoryBytes.indexer)} + ${mb(r.peakMemoryBytes.database)}`
       : "  Cost: CPU and memory not measured"
   );
-  if (cost.rpc) {
-    const top = Object.entries(cost.rpc.methods)
-      .sort((a, b) => b[1] - a[1])
-      .map(([method, n]) => `${method} ${n.toLocaleString("en-US")}`)
-      .join(", ");
-    console.log(
-      `  RPC: ${cost.rpc.calls.toLocaleString("en-US")} calls` +
-        (top ? ` (${top})` : "") +
-        `, ${cost.rpc.batches.toLocaleString("en-US")} batches, ${mb(cost.rpc.bytesServed)} served`
-    );
-  }
-  if (cost.stateRows !== null) {
-    console.log(`  State held: ${cost.stateRows.toLocaleString("en-US")} rows`);
-  }
+  const listed = Object.entries(cost.requests)
+    .sort((a, b) => b[1] - a[1])
+    .map(([what, n]) => `${what} ${n.toLocaleString("en-US")}`);
+  if (cost.uncounted) listed.push(`${cost.uncounted} not counted`);
+  console.log(`  Requests: ${listed.length > 0 ? listed.join(", ") : "none"}`);
 }
 
 // ── Benchmark ──────────────────────────────────────────────────────────
@@ -506,7 +509,8 @@ async function benchmarkIndexer(
   windowS: number,
   throughputRuns: number,
   headEndBlock: number,
-  mock: RpcMock | null
+  mock: RpcMock | null,
+  costEndpoints: CostEndpoints | null
 ): Promise<BenchmarkResult> {
   const factory = DRIVERS[key];
   const { name } = TOOLS[key];
@@ -530,7 +534,21 @@ async function benchmarkIndexer(
     (expected.lastEventBlock ?? config.verifyEndBlock) - config.startBlock;
 
   // ── Phase A: bounded verification run ──
-  const phaseA = factory({ config, rpcUrl, endBlock: config.verifyEndBlock });
+  // On the cost case this is also the run its cost is measured on: every
+  // request to a source goes through a relay that counts it, and the tool has
+  // the case's own limit to finish the range.
+  const rangeTimeoutS = config.cost?.rangeTimeoutSeconds ?? PHASE_A_TIMEOUT_S;
+  const phaseA = factory({
+    config,
+    endBlock: config.verifyEndBlock,
+    ...(costEndpoints
+      ? {
+          rpcUrl: costEndpoints.rpcUrl,
+          hypersyncUrl: costEndpoints.hypersync.url,
+          sqdGatewayUrl: sqdGatewayUrl(costEndpoints.sqd),
+        }
+      : { rpcUrl }),
+  });
   activeDriver = phaseA;
   console.log(`\n--- ${name} — verification range ---\n`);
   console.log(
@@ -543,15 +561,25 @@ async function benchmarkIndexer(
   const phaseASince = Date.now();
   await phaseA.prepare();
   mock?.reset();
+  costEndpoints?.hypersync.reset();
+  costEndpoints?.sqd.reset();
   const rangeRun = await runPhase(
     phaseA,
     {
       name,
       targetBlocks: rangeTargetBlocks,
       targetEvents: expected.totalEvents,
-      maxSeconds: PHASE_A_TIMEOUT_S,
+      maxSeconds: rangeTimeoutS,
     },
-    config.cost ? { config, mock, since: phaseASince } : undefined
+    costEndpoints
+      ? {
+          mock,
+          relays: [costEndpoints.hypersync, costEndpoints.sqd],
+          since: phaseASince,
+          limitSeconds: rangeTimeoutS,
+          uncounted: phaseA.uncountedSource ?? null,
+        }
+      : undefined
   );
   await phaseA.stop();
   rangeRun.release();
@@ -612,7 +640,7 @@ async function benchmarkIndexer(
     verification = {
       ...verification,
       status: "unknown",
-      detail: describeShortfall(rangeRun, expected, PHASE_A_TIMEOUT_S),
+      detail: describeShortfall(rangeRun, expected, rangeTimeoutS),
       dbSizeBytes: scale && verification.dbSizeBytes ? verification.dbSizeBytes * scale : null,
       dbTotalBytes: scale && verification.dbTotalBytes ? verification.dbTotalBytes * scale : null,
       dbSizeEstimated: scale !== null,
@@ -661,7 +689,6 @@ async function benchmarkIndexer(
       )}\n`
     );
 
-    const phaseBSince = Date.now();
     await phaseB.prepare();
     mock?.reset();
     const windowRun = await runPhase(phaseB, {
@@ -677,7 +704,7 @@ async function benchmarkIndexer(
           : headEndBlock) - config.startBlock,
       targetEvents: Number.POSITIVE_INFINITY,
       maxSeconds: windowS,
-    }, config.cost ? { config, mock, since: phaseBSince } : undefined);
+    });
     // Reaching the end block is a legitimate way for a run to finish — a case
     // may pin one close enough to get to — and that leaves `completed` set.
     // Exiting *without* it means the indexer died, and whatever partial work it
@@ -740,7 +767,6 @@ async function benchmarkIndexer(
       eventsPerSec: seconds > 0 ? windowRun.events / seconds : 0,
       blocksPerSec: seconds > 0 ? windowRun.blocks / seconds : 0,
       seconds,
-      ...(windowRun.cost ? { cost: windowRun.cost } : {}),
     };
     windowRuns.push(run);
     console.log(
@@ -794,7 +820,7 @@ async function benchmarkIndexer(
     rangeSeconds: rangeRun.elapsedS,
     windowSeconds: best.seconds,
     windowRuns,
-    cost: best.cost,
+    cost: rangeRun.cost,
   });
 }
 
@@ -860,8 +886,7 @@ async function run(config: CaseConfig) {
     }
   }
 
-  // The cost case fixes its own window: see `cost` in ./case.ts.
-  const windowS = config.cost?.windowSeconds ?? parseWindowSeconds();
+  const windowS = parseWindowSeconds();
   const throughputRuns = parseThroughputRuns();
 
   const apiToken = process.env.ENVIO_API_TOKEN;
@@ -892,14 +917,25 @@ async function run(config: CaseConfig) {
   // benchmark's own, which answers those reads and relays everything else. One
   // endpoint serves the whole run: it holds no per-indexer state, and standing
   // it up per phase would only add ways for a port to still be in use.
-  // The cost case routes every tool's RPC through the same endpoint, as a
-  // plain relay, so the calls each one makes can be counted.
+  // The cost case's verification run reaches every source through a relay that
+  // counts what the tool asks of it: this endpoint, with nothing to intercept,
+  // for RPC, and ./source-relay.ts for HyperSync and SQD Network. Its speed
+  // windows go to the sources directly, so the relays measure no rate.
   const mock =
     config.ethCall || config.cost
       ? await startRpcMock(upstreamRpcUrl, config.ethCall ?? null)
       : null;
   activeMock = mock;
-  const rpcUrl = mock?.url ?? upstreamRpcUrl;
+  const rpcUrl = config.ethCall ? mock!.url : upstreamRpcUrl;
+  let costEndpoints: CostEndpoints | null = null;
+  if (config.cost) {
+    costEndpoints = {
+      rpcUrl: mock!.url,
+      hypersync: await startHyperSyncRelay(HYPERSYNC_URL),
+      sqd: await startSqdRelay(SQD_GATEWAY_URL),
+    };
+    activeRelays = [costEndpoints.hypersync, costEndpoints.sqd];
+  }
 
   console.log(`=== ${config.title} Benchmark ===`);
   console.log(
@@ -939,7 +975,8 @@ async function run(config: CaseConfig) {
       windowS,
       throughputRuns,
       headEndBlock,
-      mock
+      mock,
+      costEndpoints
     );
     results.push(result);
 
@@ -956,6 +993,9 @@ async function run(config: CaseConfig) {
 
   activeMock = null;
   await mock?.close();
+  activeRelays = [];
+  await costEndpoints?.hypersync.close();
+  await costEndpoints?.sqd.close();
 
   console.log(`\n=== Results ===\n`);
   console.log(buildTable(results.map(toTableRow)));

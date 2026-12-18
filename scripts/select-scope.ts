@@ -16,7 +16,8 @@
 //                               handlers read contract state through it, and
 //                               the one that counts RPC calls through it
 //   cases/lib/resources.ts,     every indexer, in the scenario that measures
-//   cases/lib/cost-table.ts     running cost
+//   cases/lib/cost-table.ts,    running cost
+//   cases/lib/source-relay.ts
 //   reliability/**              nothing - the reliability suite is a project of
 //                               its own, on no throughput job's execution path,
 //                               with its own runner and its own CI workflow
@@ -85,6 +86,7 @@ const LIB_MODULE_CASES: Record<string, string[]> = {
   "rpc-mock": ["erc20-allowance-calls", "usdc-account-balances"],
   resources: ["usdc-account-balances"],
   "cost-table": ["usdc-account-balances"],
+  "source-relay": ["usdc-account-balances"],
 };
 
 /**
@@ -112,6 +114,7 @@ const LOCAL_SCRIPTS = new Set([
   "scripts/build-reliability-doc.ts",
   "scripts/test-tables.ts",
   "scripts/test-resources.ts",
+  "scripts/test-source-relay.ts",
   "scripts/test-aggregate.ts",
   "scripts/test-rpc-mock.ts",
   "scripts/test-verification.ts",

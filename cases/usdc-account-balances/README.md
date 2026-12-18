@@ -1,16 +1,18 @@
 # Running Cost
 
-What does it take to run? The [State Aggregation](../usdc-account-balances/README.md) logic again — transfers and approvals stored, balances and allowances aggregated — on USDC, with what each tool used to produce its rate measured alongside it.
+What does it take to run? The [State Aggregation](../erc20-account-balances/README.md) logic again — transfers and approvals stored, balances and allowances aggregated — on USDC, with what each tool used to index the same 20,000 blocks measured as it does.
 
-USDC rather than rETH because a cost figure needs load that lasts: USDC never runs a five-minute window out of chain, and its millions of holders keep the balance table — and whatever a tool caches of it — growing for the whole run, where rETH's few thousand fit in memory within seconds.
+The cost is measured over a fixed range rather than over the speed windows. A window is a fixed time, so each tool gets as far as its speed takes it, and the state it holds at the end — what its memory is mostly made of — grows with that: a fast tool would show the memory of a far bigger job. A fixed range is the same job for every tool, so its figures are totals that compare directly.
+
+USDC rather than rETH because the range has to load the tools: 20,000 blocks of USDC hold 175,830 events and 59,599 balances, where rETH has a few hundred holders that fit in memory within seconds.
 
 ## Benchmark Specification
 
 - **Target Contract**: USDC (`0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48`)
 - **Events Indexed**: Transfer and Approval events
 - **Block Range**: 18,600,000 to latest
-- **Verification Range**: 18,600,000 to 18,601,999 — indexed to completion, then checked against `expected.json`
-- **Throughput Window**: 300 seconds, fixed by the case; `--duration` does not change it
+- **Verification Range**: 18,600,000 to 18,619,999 — the cost range: indexed to completion within 30 minutes, measured, then checked against `expected.json`
+- **Throughput Window**: 100 seconds, as in every case
 - **Features**: `event decoding`, `storage write`, `storage update on conflict`
 
 ## Case Logic
@@ -28,12 +30,14 @@ For each **Approval** event:
 
 ## What is measured
 
-Alongside the rate, for the same run the rate comes from:
+Over the cost range, which every tool indexes to the end:
 
-- **CPU per 1M events** — CPU-seconds used by everything the tool runs, split into the tool and its database: every process the harness starts for it, moved into a cgroup of its own before it runs its first instruction, every container it starts, and the container its database runs in. Read from the kernel's counters, so nothing that lives between two samples escapes it.
+- **Time** — how long the range took, or "did not finish in 30 min", in which case nothing else is shown: part of the job would sit beside totals for all of it.
+- **CPU** — CPU-seconds used by everything the tool runs, split into the tool and its database: every process the harness starts for it, moved into a cgroup of its own before it runs its first instruction, every container it starts, and the container its database runs in. Read from the kernel's counters, so nothing that lives between two samples escapes it.
 - **Peak memory** — the largest working set over the run, sampled every half second: what the cgroup holds minus the file cache it could give back.
-- **State held** — rows in the balance and allowance tables when the run ended, which is what the memory should be read against.
-- **RPC calls per 1k blocks** — every JSON-RPC call the tool made, counted by a relay of the benchmark's on the way to the same HyperRPC endpoint as every other case, with the three methods called most.
+- **Requests to the data source** — every request the tool made, by what it asked for, through relays of the benchmark's on the way to the real services: each JSON-RPC method (a batch counted as the calls in it), HyperSync queries and height checks, SQD Network worker lookups and queries. The kinds are listed side by side and never added up: one HyperSync query can cover fifty thousand blocks where one RPC call covers one. Envio Subgraph's HyperSync queries are not counted, because that build takes no HyperSync URL to point at a relay; its row says so.
+
+The speed windows reach the services directly, so the relays measure no rate.
 
 [METHODOLOGY.md](../../METHODOLOGY.md#methodology) says how each is read and why. A figure that could not be measured is a dash or "database not measured" — a run on a machine without the cgroups or the `sudo` the meter needs — never a zero.
 
@@ -56,9 +60,9 @@ Requires Node 23.6+, Docker, a Rust toolchain (for the rindexer implementation),
 ENVIO_API_TOKEN=your-token node cases/usdc-account-balances/run.ts
 ```
 
-Each indexer indexes the verification range to completion — its database is then checked against `expected.json` and measured — before re-running for the throughput window. Indexers too slow to finish the range within that window skip it and report their rate from the verification run.
+Each indexer indexes the cost range to completion — its cost is measured as it does, and its database is then checked against `expected.json` and measured — before re-running for the throughput window. Indexers too slow to finish the range within that window skip it and report their rate from the range run.
 
-The verification run is capped at five minutes. An indexer that has not finished by then is stopped there and verified on what it did index, so its row carries a rate, a `~` storage figure scaled from the share of the range it covered, and a note naming the share of the data it is missing rather than no result at all.
+The range run is capped at thirty minutes. An indexer that has not finished by then is stopped there and verified on what it did index, so its row carries a rate and a note naming the share of the data it is missing, and its cost row says it did not finish.
 
 Measuring CPU and memory needs cgroups the harness may create — root, or `sudo` without a password, as GitHub's runners have. Without them the case still runs and verifies, and its cost table shows dashes.
 
@@ -85,6 +89,8 @@ The tables backing each entity are found by introspection against the `tableCand
 ### Envio
 
 Runs natively via `envio start -r`, which resets the database on each start. Hasura is disabled (`ENVIO_HASURA=false`) since the benchmark reads PostgreSQL directly. The timer starts when the process launches; Envio's internal init is fast enough not to materially affect the measurement.
+
+For the cost range, the HyperSync rows are pointed at the benchmark's counting relay: the driver writes `config.relay.yaml`, which is `config.yaml` with the chain's `hypersync_config.url` set. It is a file of its own because envio refuses `hypersync_config` beside an RPC that serves the sync, as the `envio-rpc` variant's does.
 
 The `envio-rpc` variant forces RPC mode for historical sync (`ENVIO_RPC_FOR=sync`) instead of HyperSync. The `envio-clickhouse` variant reads HyperSync, as `envio` does, and keeps every entity in ClickHouse instead of Postgres. The driver leaves `config.yaml` as it is and writes `config.clickhouse.yaml` from it with `storage: {clickhouse: {default: true}}` added. The entities are verified and measured in ClickHouse; Postgres holds only HyperIndex's own progress, which is where the snapshot reads it from.
 

@@ -26,6 +26,7 @@ export const sqdDriver = (source: "network" | "rpc"): DriverFactory => ({
   rpcUrl,
   endBlock,
   wsUrl,
+  sqdGatewayUrl,
 }) => {
   const dir = resolve(config.dir, "sqd");
   const env: NodeJS.ProcessEnv = {
@@ -37,6 +38,9 @@ export const sqdDriver = (source: "network" | "rpc"): DriverFactory => ({
     SQD_END_BLOCK: String(endBlock),
     SQD_SOURCE: source,
   };
+  // Read by a case whose processor takes its gateway from SQD_GATEWAY: the
+  // counting relay, for the run a case measures its cost on.
+  if (source === "network" && sqdGatewayUrl) env.SQD_GATEWAY = sqdGatewayUrl;
   // A case whose handlers read contract state needs an RPC endpoint for those
   // reads whichever source the sync comes from, so the network run gets one
   // too. That is not the fallback this guards against: the mixture it prevents

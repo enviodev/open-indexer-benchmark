@@ -9,35 +9,27 @@ import { formatBytes, formatRate, type TableRow } from "./table.ts";
 import type { Verification } from "./verify.ts";
 
 /** The JSON-RPC traffic a run made, as the case's own endpoint counted it. */
-export interface RpcUsage {
-  /** Calls, a batch counted as the calls in it. */
-  calls: number;
-  /** The same calls, by method. */
-  methods: Record<string, number>;
-  /** HTTP requests that carried a batch. */
-  batches: number;
-  /** Bytes of response the tool was sent. */
-  bytesServed: number;
-}
-
 /**
- * What one run cost, measured over the same span its rate was: the rate's
- * events and blocks are repeated here so every figure in a cost row divides by
- * the run it came from, whichever run that was.
+ * What indexing the case's cost range took. Every tool indexes the same
+ * blocks, so the figures are totals for the same job and compare directly.
  */
 export interface RunCost {
-  events: number;
-  blocks: number;
+  /** Whether the tool indexed the whole range within the limit. */
+  completed: boolean;
+  /** How long it took, or how long it ran before the limit stopped it. */
+  seconds: number;
+  /** The time a tool is given to finish the range. */
+  limitSeconds: number;
   /** Null when this machine could not measure it - never a measurement of zero. */
   resources: ResourceUsage | null;
-  /** Null when the case does not route the tool's RPC through its endpoint. */
-  rpc: RpcUsage | null;
   /**
-   * Rows of the aggregated entities when the run ended: the state the tool
-   * was holding. Peak memory means little without it - a tool that got through
-   * a tenth of the range holds a tenth of the state.
+   * Every request the tool made to its data source, by what it asked for: an
+   * RPC method (a batch counted as the calls in it), a HyperSync query, an SQD
+   * Network query.
    */
-  stateRows: number | null;
+  requests: Record<string, number>;
+  /** A source the tool read from whose requests could not be counted. */
+  uncounted: string | null;
 }
 
 export interface BenchmarkResult {
@@ -70,11 +62,10 @@ export interface BenchmarkResult {
   /** Length of the throughput window that produced the reported rate. */
   windowSeconds: number | null;
   /** Every throughput window run, for transparency about run-to-run spread. */
-  windowRuns?: { eventsPerSec: number; blocksPerSec: number; seconds: number; cost?: RunCost }[];
+  windowRuns?: { eventsPerSec: number; blocksPerSec: number; seconds: number }[];
   /**
-   * What the run the rate comes from cost, on a case that measures it. Taken
-   * from that run and no other, so a row's speed and its cost describe the
-   * same minutes.
+   * What indexing the cost range took, on a case that measures it: the
+   * verification run, which every tool runs over the same blocks.
    */
   cost?: RunCost;
   /**

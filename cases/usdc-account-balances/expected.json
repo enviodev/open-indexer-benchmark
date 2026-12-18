@@ -1,25 +1,25 @@
 {
   "startBlock": 18600000,
-  "endBlock": 18601999,
-  "generatedAt": "2026-12-17T10:30:45.307Z",
-  "totalEvents": 17971,
-  "lastEventBlock": 18601999,
+  "endBlock": 18619999,
+  "generatedAt": "2026-12-18T06:49:29.752Z",
+  "totalEvents": 175830,
+  "lastEventBlock": 18619999,
   "entities": {
     "transferEvent": {
-      "rowCount": 15909,
-      "checksum": "9199315823299320250401"
+      "rowCount": 158647,
+      "checksum": "91331154005786739651373"
     },
     "approvalEvent": {
-      "rowCount": 2062,
-      "checksum": "1215606969214467127173"
+      "rowCount": 17183,
+      "checksum": "9903384753276479192770"
     },
     "account": {
-      "rowCount": 8206,
-      "checksum": "4718863146876268598521"
+      "rowCount": 59599,
+      "checksum": "34358667132028644483374"
     },
     "allowance": {
-      "rowCount": 1355,
-      "checksum": "781081722857956177603"
+      "rowCount": 10951,
+      "checksum": "6355256237173724361649"
     }
   }
 }

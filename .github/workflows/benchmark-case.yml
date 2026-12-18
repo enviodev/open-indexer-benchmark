@@ -41,7 +41,11 @@ jobs:
     # cap, two throughput windows, and the install and build each of the three
     # runs pays for. It is a backstop for a hung runner — a job that reaches it
     # produces no row at all, which is why it sits above what a real run costs.
-    timeout-minutes: 30
+    # The running-cost case gives each tool thirty minutes for its range
+    # (`cost.rangeTimeoutSeconds` in its case.config.ts) rather than five, so
+    # its jobs get thirty more: a tool that uses all of it still reports that
+    # it did not finish.
+    timeout-minutes: ${{ inputs.case == 'usdc-account-balances' && 60 || 30 }}
     # Runs third-party indexer binaries, so it gets the narrowest token that
     # still works: read-only, and enough to resolve a public release tag.
     permissions:

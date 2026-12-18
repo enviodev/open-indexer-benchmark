@@ -32,7 +32,9 @@ const rpcEndpoint = process.env.RPC_ENDPOINT
 // configures that source and nothing else: a processor given both falls back
 // to RPC near the head, which would leave the SQD Network row measuring a
 // mixture of the two rather than the network.
-const GATEWAY = 'https://v2.archive.subsquid.io/network/ethereum-mainnet'
+// The benchmark sets SQD_GATEWAY to a relay that counts the requests, for the
+// run it measures cost on.
+const GATEWAY = process.env.SQD_GATEWAY ?? 'https://v2.archive.subsquid.io/network/ethereum-mainnet'
 
 function withSource(processor: EvmBatchProcessor): EvmBatchProcessor {
     if (process.env.SQD_SOURCE === 'rpc') {

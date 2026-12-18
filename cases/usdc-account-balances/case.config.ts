@@ -11,10 +11,11 @@ import { APPROVAL_TOPIC, TRANSFER_TOPIC } from "../lib/hypersync.ts";
 
 const START_BLOCK = 18_600_000;
 
-// Two thousand blocks of USDC: about the twenty thousand events the other cases
-// verify, which the fastest tools index in seconds and the slowest get partway
-// through in the five minutes they are given.
-const VERIFY_END_BLOCK = 18_601_999;
+// Twenty thousand blocks of USDC, about 180,000 events: the cost range, which
+// every tool indexes to the end. The fastest do it in seconds; the slowest, at
+// under 200 events a second, take about twenty minutes of the thirty they are
+// given.
+const VERIFY_END_BLOCK = 18_619_999;
 
 export const caseConfig: EvmCaseConfig = {
   name: "usdc-account-balances",
@@ -25,11 +26,10 @@ export const caseConfig: EvmCaseConfig = {
   verifyEndBlock: VERIFY_END_BLOCK,
   topics: [TRANSFER_TOPIC, APPROVAL_TOPIC],
 
-  // The State Aggregation logic on the busiest ERC-20 there is, so a window
-  // never runs out of chain and the balance table keeps growing: millions of
-  // holders, where rETH has thousands. Five minutes rather than the usual
-  // hundred seconds, because memory is still climbing at a hundred.
-  cost: { windowSeconds: 300 },
+  // The State Aggregation logic on the busiest ERC-20 there is, so the
+  // balance table keeps growing across the range: tens of thousands of
+  // holders in it, where rETH has a few hundred.
+  cost: { rangeTimeoutSeconds: 1800 },
 
   entities: [
     {

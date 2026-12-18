@@ -287,13 +287,13 @@ Every USDC transfer on Solana, through the chain's busiest program. Solana makes
 
 ### Running Cost
 
-What does it take to run? The State Aggregation logic again, on USDC — the busiest ERC-20 there is, so the window never runs out of chain and the balance table keeps growing — with what each tool used to produce its rate measured alongside it: CPU and memory for the tool and its database, the state it was holding, and every RPC call it made. Five-minute windows, because memory is still climbing at a hundred seconds.
+What does it take to run? The State Aggregation logic again, on USDC, with what each tool used to index the same 20,000 blocks (175,830 events) measured as it does: CPU and memory for the tool and its database, and every request it made to its data source.
 
 <!-- BENCHMARK:usdc-account-balances:START -->
 _Not measured yet._
 <!-- BENCHMARK:usdc-account-balances:END -->
 
-What it took to run, over the same run as the rate above. CPU and memory are split into the tool and its database; RPC calls are counted on their way to the endpoint, a batch counted as the calls in it.
+What indexing the same 20,000 blocks took each tool, run to the end within thirty minutes. CPU and memory are totals for the range, split into the tool and its database. Requests are counted on their way to the source, by what they asked for, and the kinds are never added up: one HyperSync query can cover fifty thousand blocks where one RPC call covers one.
 
 <!-- COST:usdc-account-balances:START -->
 _Not measured yet._

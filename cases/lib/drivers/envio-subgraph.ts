@@ -104,5 +104,8 @@ export const envioSubgraphDriver = (mode: "hypersync" | "rpc"): DriverFactory =>
     async cleanup() {},
     signal: (signal) => signalGroup(proc, signal),
     exited: () => done,
+    // This build picks its HyperSync endpoint from the chain id and takes no
+    // URL for it (envio 3.17.1-subgraph), so its queries cannot be relayed.
+    ...(mode === "hypersync" ? { uncountedSource: "HyperSync" } : {}),
   };
 };

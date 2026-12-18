@@ -178,6 +178,7 @@ for (const [module, users] of [
   ["cases/lib/rpc-mock.ts", callCases],
   ["cases/lib/resources.ts", costCases],
   ["cases/lib/cost-table.ts", costCases],
+  ["cases/lib/source-relay.ts", costCases],
 ] as const) {
   const scope = selectScope([module], CASES, INDEXERS);
   if (JSON.stringify(scope.cases) !== JSON.stringify(users)) {

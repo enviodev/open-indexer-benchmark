@@ -38,6 +38,25 @@ const CLICKHOUSE: ClickHouseConnection = {
  * two rows can never be indexing different projects.
  */
 const CLICKHOUSE_CONFIG = "config.clickhouse.yaml";
+const RELAY_CONFIG = "config.relay.yaml";
+
+/**
+ * A config with its one chain's HyperSync URL set, placed after the chain's
+ * `rpc` block. Refuses a config it cannot place it in unambiguously rather
+ * than run against the real service uncounted.
+ */
+export function withHypersyncUrl(config: string, url: string): string {
+  const rpcBlocks = [...config.matchAll(/^( +)rpc:\n(?:\1 +.*\n)+/gm)];
+  if (rpcBlocks.length !== 1 || /^\s*hypersync_config:/m.test(config)) {
+    throw new Error(
+      "The HyperSync relay needs a config with exactly one chain that has an `rpc` block " +
+        "and no `hypersync_config` of its own"
+    );
+  }
+  const [block, indent] = rpcBlocks[0];
+  const at = rpcBlocks[0].index! + block.length;
+  return `${config.slice(0, at)}${indent}hypersync_config:\n${indent}  url: ${url}\n${config.slice(at)}`;
+}
 
 /**
  * The HTTP server HyperIndex always starts, for its metrics and health check.
@@ -148,7 +167,7 @@ function createClickHouseRowReader(
 export const envioDriver = (
   mode: "hypersync" | "rpc",
   storage: "postgres" | "clickhouse" = "postgres"
-): DriverFactory => ({ config, rpcUrl, endBlock, wsUrl }) => {
+): DriverFactory => ({ config, rpcUrl, endBlock, wsUrl, hypersyncUrl }) => {
   const dir = resolve(config.dir, "envio");
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -167,6 +186,12 @@ export const envioDriver = (
     env.ENVIO_CONFIG = "config.ws.yaml";
     env.ENVIO_RPC_WS = wsUrl;
   }
+  // Pointing HyperSync at the counting relay takes a config of its own too:
+  // envio refuses `hypersync_config` beside an RPC that serves the sync, so
+  // the key has to be absent everywhere else. Written in prepare().
+  const relayed = mode === "hypersync" && hypersyncUrl !== undefined;
+  const sourceConfig = env.ENVIO_CONFIG ?? "config.yaml";
+  if (relayed) env.ENVIO_CONFIG = RELAY_CONFIG;
   const baseConfig = env.ENVIO_CONFIG ?? "config.yaml";
   let store: EntityStore | undefined;
   if (storage === "clickhouse") {
@@ -188,6 +213,13 @@ export const envioDriver = (
     async prepare() {
       console.log("Cleaning envio cache...");
       rmSync(resolve(dir, ".envio"), { recursive: true, force: true });
+
+      if (relayed) {
+        writeFileSync(
+          resolve(dir, RELAY_CONFIG),
+          withHypersyncUrl(readFileSync(resolve(dir, sourceConfig), "utf8"), hypersyncUrl!)
+        );
+      }
 
       if (storage === "clickhouse") {
         const base = readFileSync(resolve(dir, baseConfig), "utf8");

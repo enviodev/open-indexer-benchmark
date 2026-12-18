@@ -1,15 +1,15 @@
-// The running-cost table: what each tool used to produce the rate in the speed
-// table above it - CPU, memory, the state it was holding, and its RPC calls.
+// The running-cost table: what each tool used to index the same fixed range of
+// blocks - CPU and peak memory, each split into the tool and its database, and
+// every request it made to its data source.
 //
-// A table of its own rather than more columns on the speed table. An honest
-// cost figure needs its parts - the tool and its database, the calls by method
-// - and those do not fit in a cell beside a rate. Its rows follow the speed
-// table's order and carry no ranking of their own: speed is what the case
-// ranks, and cost is what the speed took.
+// A table of its own rather than more columns on the speed table, and taken
+// from a run of its own. The speed table's windows are a fixed time, so each
+// tool gets as far as its speed takes it, and the state it holds at the end -
+// what its memory is mostly made of - differs with that: a fast tool would show
+// the memory of a far bigger job. The cost range is a fixed amount of work that
+// every tool runs to the end, so its figures are totals for the same job.
 //
-// Every figure is divided by the run it came from: CPU per million events and
-// calls per thousand blocks, over the same span as that row's rate. A rate in
-// one column and a total from another run in the next would compare nothing.
+// Its rows follow the speed table's order and carry no ranking of their own.
 
 import type { BenchmarkResult, RunCost } from "./result.ts";
 
@@ -19,25 +19,16 @@ export interface CostRow {
   cells: {
     tool: string;
     source: string;
+    time: string;
     cpu: string;
     memory: string;
-    state: string;
-    rpc: string;
-    methods: string;
+    requests: string;
   };
   /** Re-published from the README because this run measured no cost for it. */
   carriedOver?: boolean;
 }
 
-const COLUMNS = [
-  "tool",
-  "source",
-  "CPU per 1M events",
-  "peak memory",
-  "state held",
-  "RPC calls per 1k blocks",
-  "most-called RPC methods",
-];
+const COLUMNS = ["tool", "source", "time", "CPU", "peak memory", "requests to the data source"];
 
 const NO_VALUE = "—";
 
@@ -57,32 +48,25 @@ function seconds(n: number): string {
   return n >= 100 ? `${Math.round(n).toLocaleString("en-US")} s` : `${n.toFixed(1)} s`;
 }
 
+function duration(s: number): string {
+  if (s < 60) return `${s.toFixed(0)} s`;
+  const minutes = Math.floor(s / 60);
+  return `${minutes} min ${Math.round(s - minutes * 60)} s`;
+}
+
 function megabytes(bytes: number): string {
   const mb = bytes / 2 ** 20;
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
-/** 1,204,331 → "1.2M"; small counts are written out. */
-function count(n: number): string {
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
-  return n.toLocaleString("en-US");
-}
-
-function perThousand(n: number): string {
-  if (n === 0) return "0";
-  return n >= 10 ? n.toFixed(0) : n >= 1 ? n.toFixed(1) : n.toFixed(2);
-}
-
 function cpuCell(cost: RunCost): string {
   const r = cost.resources;
-  if (!r || cost.events <= 0) return NO_VALUE;
-  const per = (cpu: number) => (cpu / cost.events) * 1e6;
+  if (!r) return NO_VALUE;
   const db = r.cpuSeconds.database;
   return split(
-    per(r.cpuSeconds.indexer + (db ?? 0)),
-    seconds(per(r.cpuSeconds.indexer)),
-    db === null ? null : seconds(per(db)),
+    r.cpuSeconds.indexer + (db ?? 0),
+    seconds(r.cpuSeconds.indexer),
+    db === null ? null : seconds(db),
     seconds
   );
 }
@@ -99,30 +83,49 @@ function memoryCell(cost: RunCost): string {
   );
 }
 
-function rpcCells(cost: RunCost): { rpc: string; methods: string } {
-  if (!cost.rpc || cost.blocks <= 0) return { rpc: NO_VALUE, methods: NO_VALUE };
-  const per = (calls: number) => perThousand((calls / cost.blocks) * 1_000);
-  const methods = Object.entries(cost.rpc.methods)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([method, calls]) => `${method} ${per(calls)}`)
-    .join(", ");
-  return { rpc: per(cost.rpc.calls), methods: methods || NO_VALUE };
+/**
+ * Every request, most made first. Kinds are listed side by side and never
+ * added up: one HyperSync query can cover fifty thousand blocks where one RPC
+ * call covers one, so a total would compare nothing.
+ */
+function requestsCell(cost: RunCost): string {
+  const listed = Object.entries(cost.requests)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([what, n]) => `${what} ${n.toLocaleString("en-US")}`);
+  if (cost.uncounted) listed.push(`${cost.uncounted} not counted`);
+  return listed.length > 0 ? listed.join(" · ") : "none";
 }
 
 /** The row for a result, or null for one with no cost to show. */
 export function toCostRow(result: BenchmarkResult): CostRow | null {
   const cost = result.cost;
   if (!cost || result.unsupported) return null;
+  const tool = `[${result.name}](${result.toolUrl})`;
+  const source = `[${result.source}](${result.sourceUrl})`;
+  // A tool that did not finish did part of the job, and its figures would sit
+  // beside totals for the whole of it.
+  if (!cost.completed) {
+    return {
+      key: `${result.name}|${result.source}`,
+      cells: {
+        tool,
+        source,
+        time: `did not finish in ${Math.round(cost.limitSeconds / 60)} min`,
+        cpu: NO_VALUE,
+        memory: NO_VALUE,
+        requests: NO_VALUE,
+      },
+    };
+  }
   return {
     key: `${result.name}|${result.source}`,
     cells: {
-      tool: `[${result.name}](${result.toolUrl})`,
-      source: `[${result.source}](${result.sourceUrl})`,
+      tool,
+      source,
+      time: duration(cost.seconds),
       cpu: cpuCell(cost),
       memory: memoryCell(cost),
-      state: cost.stateRows === null ? NO_VALUE : `${count(cost.stateRows)} rows`,
-      ...rpcCells(cost),
+      requests: requestsCell(cost),
     },
   };
 }
@@ -144,7 +147,7 @@ export function buildCostTable(rows: CostRow[], order: string[]): string {
     ...sorted.map((row) => {
       const c = row.cells;
       const tool = row.carriedOver ? `${c.tool} ⚠️` : c.tool;
-      return `| ${[tool, c.source, c.cpu, c.memory, c.state, c.rpc, c.methods].join(" | ")} |`;
+      return `| ${[tool, c.source, c.time, c.cpu, c.memory, c.requests].join(" | ")} |`;
     }),
   ];
   const carried = sorted.filter((r) => r.carriedOver).map((r) => r.key.split("|")[0]);
@@ -186,11 +189,10 @@ export function parsePublishedCostTable(markdown: string, benchCase: string): Co
       cells: {
         tool,
         source: cells[1],
-        cpu: cells[2],
-        memory: cells[3],
-        state: cells[4],
-        rpc: cells[5],
-        methods: cells[6],
+        time: cells[2],
+        cpu: cells[3],
+        memory: cells[4],
+        requests: cells[5],
       },
     });
   }

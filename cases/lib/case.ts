@@ -57,12 +57,14 @@ interface CommonCaseConfig {
   ethCall?: EthCallInterceptor;
   /**
    * Set for the case the benchmark measures running cost on: the CPU and
-   * memory of each tool and its database, and every RPC call it makes. Its
-   * window is fixed rather than taken from `--duration`, because memory is
-   * still growing a minute or two in, and a peak taken before it settles
-   * would favour whichever tool is slowest to fill its caches.
+   * memory of each tool and its database, and every request it makes to its
+   * data source. They are measured over the verification range, which every
+   * tool indexes to the end, so the figures are totals for the same work. The
+   * range is that case's cost range, so it is larger than another case's, and
+   * a tool is given `rangeTimeoutSeconds` to finish it rather than the usual
+   * five minutes.
    */
-  cost?: { windowSeconds: number };
+  cost?: { rangeTimeoutSeconds: number };
   /**
    * Tools that cannot express this case at all, keyed by driver name, with the
    * reason. They are skipped rather than run, and published as a row of dashes

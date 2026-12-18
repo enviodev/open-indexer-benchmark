@@ -100,6 +100,12 @@ export interface Driver {
    * rather than failed.
    */
   signal?(signal: NodeJS.Signals): boolean | Promise<boolean>;
+  /**
+   * The source this tool reads from that it cannot be pointed at a relay for,
+   * so its requests there go uncounted. Its cost row says so rather than
+   * showing none.
+   */
+  uncountedSource?: string;
 }
 
 export interface Ctx {
@@ -113,6 +119,14 @@ export interface Ctx {
    * ignores it, and every throughput run leaves it unset.
    */
   wsUrl?: string;
+  /**
+   * Where to reach HyperSync and SQD Network instead of the real services: the
+   * benchmark's counting relays (./source-relay.ts), set for the run a case
+   * measures its cost on. A driver whose tool reads that source points it
+   * here; one that cannot says so through `uncountedSource`.
+   */
+  hypersyncUrl?: string;
+  sqdGatewayUrl?: string;
 }
 
 export type DriverFactory = (ctx: Ctx) => Driver;

@@ -42,6 +42,7 @@ export const rindexerDriver = (mode: "rpc" | "hypersync"): DriverFactory => ({
   config,
   rpcUrl,
   endBlock,
+  hypersyncUrl,
 }) => {
   const dir = resolve(config.dir, "rindexer");
   const env = {
@@ -59,7 +60,11 @@ export const rindexerDriver = (mode: "rpc" | "hypersync"): DriverFactory => ({
     // around eth_getLogs limits, so the hypersync row leaves both at
     // rindexer's defaults. rindexer picks the HyperSync API token up from
     // ENVIO_API_TOKEN on its own, which the benchmark already requires.
-    RINDEXER_HYPERSYNC: mode === "hypersync" ? "true" : "false",
+    // rindexer substitutes the yaml's variables as text before parsing it, so
+    // a flow mapping here sets `hypersync.url`: the counting relay, for the
+    // run a case measures its cost on.
+    RINDEXER_HYPERSYNC:
+      mode === "rpc" ? "false" : hypersyncUrl ? `{ url: "${hypersyncUrl}" }` : "true",
     RINDEXER_MAX_BLOCK_RANGE: mode === "hypersync" ? "50000" : "1000",
     RINDEXER_FETCH_CONCURRENCY: mode === "hypersync" ? "1" : "10",
   };
