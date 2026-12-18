@@ -733,15 +733,18 @@ try {
       const large = await timed("eth_getBlockByNumber", [`0x${slow.control.head().toString(16)}`, true]);
       const expectedLarge = 100 + (large.bytes * 1_000) / 200_000;
       // The lower bounds are the check; the upper ones only catch a delay
-      // charged twice, with room for a busy CI runner.
+      // charged twice, with room for a busy CI runner. A lower bound allows
+      // one millisecond: Node's timers run on a millisecond clock, so a delay
+      // of 161.92ms can fire after 161.6ms.
+      const TIMER_GRAIN_MS = 1;
       check(
         "a small answer costs the round trip",
-        small.ms >= 100 && small.ms < 100 + 400,
+        small.ms >= 100 - TIMER_GRAIN_MS && small.ms < 100 + 400,
         `${small.ms.toFixed(0)}ms`
       );
       check(
         "a large answer costs the round trip plus its bytes over the bandwidth",
-        large.ms >= expectedLarge && large.ms < expectedLarge + 400,
+        large.ms >= expectedLarge - TIMER_GRAIN_MS && large.ms < expectedLarge + 400,
         `${large.ms.toFixed(0)}ms for ${large.bytes} bytes, expected ${expectedLarge.toFixed(0)}ms`
       );
     } finally {
