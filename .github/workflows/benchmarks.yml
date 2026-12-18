@@ -510,7 +510,10 @@ jobs:
               echo "### ${TITLE}"
               echo
               if [ -f "/tmp/benchmark-table-${CASE}.md" ]; then
+                # The file has no final newline, and a note list under a
+                # table would otherwise run into the line after it.
                 cat "/tmp/benchmark-table-${CASE}.md"
+                echo
               else
                 echo "_No results collected._"
               fi
