@@ -134,7 +134,9 @@ export function startHyperSyncRelay(upstream: string): Promise<SourceRelay> {
       ? "HyperSync query"
       : bare.startsWith("/height")
         ? "HyperSync height"
-        : `HyperSync ${method} ${bare}`;
+        : bare === "/chain_id"
+          ? "HyperSync chain id"
+          : `HyperSync ${method} ${bare}`;
     return { target: new URL(path, base), label };
   });
 }

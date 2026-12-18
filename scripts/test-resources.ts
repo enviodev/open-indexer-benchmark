@@ -135,4 +135,39 @@ if (!docker) {
     `✓ a container: ${containerUsage.cpuSeconds.database.toFixed(2)} CPU-s (its own cgroup: ${ownCpuSeconds.toFixed(2)}), ` +
       `${(containerUsage.peakMemoryBytes.database! / MB).toFixed(0)} MB`
   );
+
+  // A container that restarts mid-window, as SubQuery's node does when it
+  // exits: its cgroup counter starts over, and what its first run used must
+  // still be counted.
+  const restarting = `${name}-restarting`;
+  const restartMeter = ResourceMeter.create({ since: Date.now(), databasePort: null })!;
+  await restartMeter.start();
+  execFileSync("docker", [
+    "run", "-d", "--name", restarting, "postgres:17-alpine", "sh", "-c",
+    "timeout 1.5 sh -c 'while :; do :; done'; sleep 60",
+  ], { stdio: "ignore" });
+  await sleep(4_000);
+  const firstRun = containerCpuSeconds(restarting);
+  execFileSync("docker", ["restart", "-t", "0", restarting], { stdio: "ignore" });
+  await sleep(4_000);
+  const restartUsage = await restartMeter.stop();
+  const secondRun = containerCpuSeconds(restarting);
+  execFileSync("docker", ["rm", "-f", restarting], { stdio: "ignore" });
+  restartMeter.close();
+
+  assert.ok(restartUsage && restartUsage.cpuSeconds.database !== null, "the restarting container was found");
+  assert.ok(firstRun >= 1 && secondRun >= 1, `both runs spent their load: ${firstRun.toFixed(2)} and ${secondRun.toFixed(2)} CPU-s`);
+  // Where the restart kept the cgroup, its counter still holds the first run.
+  const counterStartedOver = secondRun < firstRun + 1;
+  const bothRuns = counterStartedOver ? firstRun + secondRun : secondRun;
+  near(
+    restartUsage.cpuSeconds.database,
+    bothRuns,
+    0.1,
+    "CPU-seconds of a container across a restart, against both runs' own cgroups"
+  );
+  console.log(
+    `✓ a restarted container: ${restartUsage.cpuSeconds.database.toFixed(2)} CPU-s ` +
+      `(its own cgroup: ${bothRuns.toFixed(2)}, ${counterStartedOver ? "counter started over" : "counter kept"})`
+  );
 }

@@ -197,10 +197,23 @@ class OwnGroup {
 interface Tracked {
   role: Role;
   group: Group;
+  /** Its main process, which a restart replaces. */
+  pid: number;
   /** CPU-seconds already on its counter when the window began. */
   baseline: number;
   /** Its counter at the last reading, kept for a container removed mid-window. */
   last: number;
+  /**
+   * CPU-seconds its earlier runs used in the window. A restarted container
+   * (SubQuery's compose file restarts its node when it exits) gets a fresh
+   * cgroup under the same path, so its counter starts over at zero.
+   */
+  banked: number;
+}
+
+/** CPU a container has used in the window, across its restarts. */
+function cpuUsed(tracked: Tracked): number {
+  return tracked.banked + tracked.last - tracked.baseline;
 }
 
 /**
@@ -376,7 +389,7 @@ export class ResourceMeter {
     let indexer = this.ownLast - this.ownBaseline;
     let database = 0;
     for (const tracked of this.containers.values()) {
-      const used = tracked.last - tracked.baseline;
+      const used = cpuUsed(tracked);
       if (tracked.role === "database") database += used;
       else indexer += used;
     }
@@ -410,10 +423,35 @@ export class ResourceMeter {
     }
   }
 
+  /**
+   * A container restarted under a new process. What it used so far is banked
+   * and its cgroup found again, in case the restart put it somewhere new;
+   * where the path is the same, this only moves the baseline to now.
+   */
+  private restarted(tracked: Tracked, pid: number) {
+    const group = groupOfPid(pid);
+    if (!group) return;
+    let now: number;
+    try {
+      now = group.cpuSeconds();
+    } catch {
+      return;
+    }
+    tracked.banked = cpuUsed(tracked);
+    tracked.group = group;
+    tracked.pid = pid;
+    tracked.baseline = now;
+    tracked.last = now;
+  }
+
   private async discover(atStart: boolean) {
     const since = this.options.since;
     for (const container of await listContainers()) {
-      if (this.containers.has(container.id)) continue;
+      const known = this.containers.get(container.id);
+      if (known) {
+        if (known.pid !== container.pid && container.pid > 0) this.restarted(known, container.pid);
+        continue;
+      }
       const ours =
         container.created >= since ||
         (this.options.databasePort !== null &&
@@ -431,7 +469,14 @@ export class ResourceMeter {
       // then. One that appeared later is counted whole: everything it used,
       // it used during the window, including before it was first seen.
       const baseline = atStart || container.created < this.beganAt ? now : 0;
-      this.containers.set(container.id, { role: container.role, group, baseline, last: now });
+      this.containers.set(container.id, {
+        role: container.role,
+        group,
+        pid: container.pid,
+        baseline,
+        last: now,
+        banked: 0,
+      });
       if (container.role === "database") this.sawDatabase = true;
     }
   }
@@ -445,7 +490,15 @@ export class ResourceMeter {
     } catch {}
     for (const tracked of this.containers.values()) {
       try {
-        tracked.last = tracked.group.cpuSeconds();
+        const now = tracked.group.cpuSeconds();
+        // Lower than last time: the container restarted and its counter
+        // started over. What it used up to the last reading is banked; what it
+        // used between that reading and its exit is lost, at most one sample.
+        if (now < tracked.last) {
+          tracked.banked = cpuUsed(tracked);
+          tracked.baseline = 0;
+        }
+        tracked.last = now;
         const bytes = tracked.group.workingSetBytes();
         if (tracked.role === "database") database += bytes;
         else indexer += bytes;
