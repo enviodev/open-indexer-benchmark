@@ -121,15 +121,19 @@ async function notRunReasons(
   }
 }
 
-async function caseTitle(name: string): Promise<string> {
+/** What the table needs from a case's config: its title, and whether it measures cost. */
+async function caseInfo(name: string): Promise<{ title: string; measuresCost: boolean }> {
   try {
     const mod = await import(resolve(ROOT, "cases", name, "case.config.ts"));
-    if (mod.caseConfig?.title) return mod.caseConfig.title;
+    if (mod.caseConfig?.title) {
+      return { title: mod.caseConfig.title, measuresCost: mod.caseConfig.cost !== undefined };
+    }
   } catch {}
-  return name
+  const title = name
     .split("-")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
+  return { title, measuresCost: false };
 }
 
 // Overridable so scripts/test-aggregate.ts can gate against a README of its own.
@@ -139,7 +143,7 @@ const readme = existsSync(readmePath) ? readFileSync(readmePath, "utf8") : "";
 const artifactDirs = existsSync(RESULTS_DIR) ? readdirSync(RESULTS_DIR).sort() : [];
 
 for (const benchCase of cases) {
-  const title = await caseTitle(benchCase);
+  const { title, measuresCost } = await caseInfo(benchCase);
   const prefix = `benchmark-${benchCase}--`;
   const rows: TableRow[] = [];
   const published = new Map(
@@ -176,16 +180,53 @@ for (const benchCase of cases) {
     }
   }
 
+  // A failed job, for the comment: see the note on the speed table's below.
+  const failed = selected ? (selected[benchCase] ?? []).filter((i) => !reported.has(i)) : null;
+  if (failed !== null && failed.length > 0) {
+    writeFileSync(join(OUT_DIR, `benchmark-failed-${benchCase}.txt`), failed.join("\n"));
+  }
+  writeFileSync(join(OUT_DIR, `benchmark-title-${benchCase}.txt`), title);
+
+  // A case that measures cost publishes the cost table in place of the speed
+  // table: its one run is a fixed range that every tool finishes, so time is
+  // its speed figure, and a timed window beside it would only repeat it less
+  // precisely. A row this run did not measure keeps its last published
+  // figures, as in the speed table.
+  if (measuresCost) {
+    const costRows: CostRow[] = [];
+    for (const results of samples.values()) {
+      const costRow = toCostRow(pickMedian(results));
+      if (costRow) costRows.push(costRow);
+    }
+    const freshCost = new Set(costRows.map((r) => r.key));
+    const carriedCost = parsePublishedCostTable(readme, benchCase)
+      .filter((r) => !freshCost.has(r.key))
+      .map((r) => ({ ...r, carriedOver: true }));
+    if (carriedCost.length > 0 && annotate) {
+      console.log(
+        `::warning::${title}: no fresh result for ` +
+          `${carriedCost.map((r) => r.key.replace("|", " via ")).join(", ")} this run — ` +
+          `carried forward the last published value(s).`
+      );
+    }
+    const allCost = [...costRows, ...carriedCost];
+    const costTable = buildCostTable(allCost);
+    writeFileSync(join(OUT_DIR, `benchmark-table-${benchCase}.md`), costTable);
+    writeFileSync(
+      join(OUT_DIR, `benchmark-readme-${benchCase}.md`),
+      buildCostTable(allCost.map((r) => ({ ...r, carriedOver: false })))
+    );
+    if (process.env.GITHUB_STEP_SUMMARY && process.env.WRITE_SUMMARY !== "0") {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## ${title}\n\n${costTable}\n\n`);
+    }
+    console.log(`\n## ${title}\n\n${costTable}`);
+    continue;
+  }
+
   const spread: string[] = [];
   const toRecheck: string[] = [];
-  const costRows: CostRow[] = [];
   for (const [indexer, results] of samples) {
-    // The cost row comes from the same sample as the rate, so the two always
-    // describe one run.
-    const median = pickMedian(results);
-    const row = toTableRow(median);
-    const costRow = toCostRow(median);
-    if (costRow) costRows.push(costRow);
+    const row = toTableRow(pickMedian(results));
     const rates = results.map((r) => r.eventsPerSec);
     const prior = published.get(rowKey(row));
     const verdict: Verdict | null =
@@ -272,10 +313,6 @@ for (const benchCase of cases) {
   // only in this log, but in the PR comment, whose scope note would otherwise
   // pass the failure off as a benign carry-forward. The comment step cannot
   // import this module, so the list is handed over as a file, like the table.
-  const failed = selected ? (selected[benchCase] ?? []).filter((i) => !reported.has(i)) : null;
-  if (failed !== null && failed.length > 0) {
-    writeFileSync(join(OUT_DIR, `benchmark-failed-${benchCase}.txt`), failed.join("\n"));
-  }
   if (carried.length > 0 && annotate) {
     const message =
       `${title}: no fresh result for ${carried.join(", ")} this run — ` +
@@ -315,38 +352,6 @@ for (const benchCase of cases) {
         .map((row) => ({ ...row, carriedOver: false, localOnly: false, unstable: undefined }))
     )
   );
-  // The PR comment is assembled by a workflow step that cannot import this
-  // module, so the resolved name is handed over as a file.
-  writeFileSync(join(OUT_DIR, `benchmark-title-${benchCase}.txt`), title);
-
-  // The running-cost table, for the case that measures it: written when this
-  // run measured any cost or the README already publishes one, so a case
-  // without it gets no file and its README section is left alone. A row this
-  // run did not measure keeps its last published figures, as in the speed
-  // table.
-  const publishedCost = parsePublishedCostTable(readme, benchCase);
-  if (costRows.length > 0 || publishedCost.length > 0) {
-    const freshCost = new Set(costRows.map((r) => r.key));
-    const carriedCost = publishedCost
-      .filter((r) => !freshCost.has(r.key))
-      .map((r) => ({ ...r, carriedOver: true }));
-    const order = [...rows].sort((a, b) => b.eventsPerSec - a.eventsPerSec).map(rowKey);
-    const allCost = [...costRows, ...carriedCost];
-    const costTable = buildCostTable(allCost, order);
-    writeFileSync(join(OUT_DIR, `benchmark-cost-${benchCase}.md`), costTable);
-    writeFileSync(
-      join(OUT_DIR, `benchmark-cost-readme-${benchCase}.md`),
-      buildCostTable(allCost.map((r) => ({ ...r, carriedOver: false })), order)
-    );
-    if (process.env.GITHUB_STEP_SUMMARY && process.env.WRITE_SUMMARY !== "0") {
-      appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `### ${title} — what it took to run\n\n${costTable}\n\n`
-      );
-    }
-    console.log(`\n## ${title} — what it took to run\n\n${costTable}`);
-  }
-
   if (process.env.GITHUB_STEP_SUMMARY && process.env.WRITE_SUMMARY !== "0") {
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,

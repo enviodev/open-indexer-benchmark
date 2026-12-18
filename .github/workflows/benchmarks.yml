@@ -101,7 +101,11 @@ jobs:
             INDEXERS_JSON=$(echo "$INDEXERS" | tr ' ' '\n' | grep -v '^$' | jq -R . | jq -sc .)
           fi
           if [ -z "$CASES" ]; then
-            CASES_JSON='["erc20-account-balances","erc20-transfer-events","erc20-allowance-calls","safe-factory-registrations","uniswap-hourly-snapshots","solana-spl-transfers","usdc-account-balances"]'
+            # TODO before merge: restore every case. While the running-cost
+            # pull request is in development only its case runs, to spare the
+            # runners the cases it does not touch.
+            # CASES_JSON='["erc20-account-balances","erc20-transfer-events","erc20-allowance-calls","safe-factory-registrations","uniswap-hourly-snapshots","solana-spl-transfers","usdc-account-balances"]'
+            CASES_JSON='["usdc-account-balances"]'
           else
             CASES_JSON=$(echo "$CASES" | tr ' ' '\n' | grep -v '^$' | jq -R . | jq -sc .)
           fi
@@ -511,13 +515,6 @@ jobs:
                 echo "_No results collected._"
               fi
               echo
-              # The running-cost table, on the case that measures it.
-              if [ -f "/tmp/benchmark-cost-${CASE}.md" ]; then
-                echo "#### What it took to run"
-                echo
-                cat "/tmp/benchmark-cost-${CASE}.md"
-                echo
-              fi
             done
 
             echo "[Full output]($RUN_URL) is available in the workflow run logs."
@@ -562,23 +559,14 @@ jobs:
               TABLE="/tmp/benchmark-readme-${CASE}.md"
               [ -f "$TABLE" ] || continue
 
-              # Replace what is between a pair of this case's markers with a
-              # table: the speed table always, and the running-cost table on
-              # the case that has one.
-              replace_between() {
-                awk -v start="<!-- $1:${CASE}:START -->" \
-                    -v end="<!-- $1:${CASE}:END -->" \
-                    -v tablefile="$2" '
-                  $0 ~ start { print; while ((getline line < tablefile) > 0) print line; skip=1; next }
-                  $0 ~ end { skip=0 }
-                  !skip { print }
-                ' README.md > README.tmp && mv README.tmp README.md
-              }
-              replace_between BENCHMARK "$TABLE"
-              COST_TABLE="/tmp/benchmark-cost-readme-${CASE}.md"
-              if [ -f "$COST_TABLE" ]; then
-                replace_between COST "$COST_TABLE"
-              fi
+              # Replace content between this case's markers with the new table
+              awk -v start="<!-- BENCHMARK:${CASE}:START -->" \
+                  -v end="<!-- BENCHMARK:${CASE}:END -->" \
+                  -v tablefile="$TABLE" '
+                $0 ~ start { print; while ((getline line < tablefile) > 0) print line; skip=1; next }
+                $0 ~ end { skip=0 }
+                !skip { print }
+              ' README.md > README.tmp && mv README.tmp README.md
               CHANGED=1
             done
 

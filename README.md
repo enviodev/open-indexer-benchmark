@@ -115,7 +115,7 @@ Each cell is the checks a tool passed out of the checks it was asked. The number
 
 #### Cost at the head
 
-What each tool uses to keep up once it has caught up: the [replayed Base](./reliability/README.md#block-to-row-base) of the head latency column, a minute of a real chain's traffic at five blocks a second. Backfill is paid once; this is paid every hour the indexer runs. Every figure is per replayed block, with the tool and its database apart. Every tool reads the same generated chain over RPC and a WebSocket here, including those whose backfill rows read HyperSync or SQD Network.
+What each tool uses to keep up once it has caught up: the [replayed Base](./reliability/README.md#block-to-row-base) of the head latency column, 302 blocks of a real chain at five blocks a second. Backfill is paid once; this is paid every hour the indexer runs. Every figure is per replayed block, and rows are in the order of the table above. Every tool reads the same generated chain over RPC and a WebSocket here, including those whose backfill rows read HyperSync or SQD Network. RPC calls count a batch as the calls in it; received is what the chain sent, answers and block announcements together.
 
 <!-- HEAD-COST:START -->
 _Not measured yet._
@@ -287,17 +287,13 @@ Every USDC transfer on Solana, through the chain's busiest program. Solana makes
 
 ### Running Cost
 
-What does it take to run? The State Aggregation logic again, on USDC, with what each tool used to index the same 20,000 blocks (175,830 events) measured as it does: CPU and memory for the tool and its database, and every request it made to its data source.
+What does it take to run? The State Aggregation logic again, on USDC: every tool indexes the same 20,000 blocks (175,830 events) to the end, within thirty minutes, and the table gives what that took — time, CPU seconds and peak memory for the tool and its database apart, and every request it made to its data source. Fastest first.
 
 <!-- BENCHMARK:usdc-account-balances:START -->
 _Not measured yet._
 <!-- BENCHMARK:usdc-account-balances:END -->
 
-What indexing the same 20,000 blocks took each tool, run to the end within thirty minutes. CPU and memory are totals for the range, split into the tool and its database. Requests are counted on their way to the source, by what they asked for, and the kinds are never added up: one HyperSync query can cover fifty thousand blocks where one RPC call covers one.
-
-<!-- COST:usdc-account-balances:START -->
-_Not measured yet._
-<!-- COST:usdc-account-balances:END -->
+CPU is seconds of CPU over the whole range, so a tool that uses four cores for ten seconds shows 40. Peak memory is the largest working set seen. Requests are counted on their way to the source, one kind per line, and never added up: one HyperSync query can cover fifty thousand blocks where one RPC call covers one.
 
 [What each column means, and how it is measured →](./METHODOLOGY.md) · [How this case works, and how to run it →](./cases/usdc-account-balances/README.md)
 

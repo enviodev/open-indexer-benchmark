@@ -330,17 +330,24 @@ const HEAD = [
   OVERALL,
 ];
 
-export function buildReliabilityTable(rows: ReliabilityRow[]): string {
-  if (rows.length === 0) return "_No reliability results collected._";
-
-  // Most checks passed first, then the share of what each was asked. A row
-  // nothing ran for sorts last: ranking an absence among results would be
-  // meaningless either way it went, and tallyRank gives it a share of -1.
-  const sorted = [...rows].sort((a, b) => {
+/**
+ * The table's row order: most checks passed first, then the share of what
+ * each was asked. A row nothing ran for sorts last: ranking an absence among
+ * results would be meaningless either way it went, and tallyRank gives it a
+ * share of -1. The head-cost table follows the same order.
+ */
+export function sortReliabilityRows(rows: ReliabilityRow[]): ReliabilityRow[] {
+  return [...rows].sort((a, b) => {
     const [passedA, shareA] = tallyRank(a.overall);
     const [passedB, shareB] = tallyRank(b.overall);
     return passedB - passedA || shareB - shareA;
   });
+}
+
+export function buildReliabilityTable(rows: ReliabilityRow[]): string {
+  if (rows.length === 0) return "_No reliability results collected._";
+
+  const sorted = sortReliabilityRows(rows);
 
   const lines = [
     `| ${HEAD.join(" | ")} |`,

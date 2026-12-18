@@ -20,6 +20,7 @@ import {
   toHeadCostRow,
   HEAD_COST_END,
   HEAD_COST_START,
+  unmeasuredHeadCostRow,
 } from "../reliability/lib/head-cost.ts";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -813,7 +814,7 @@ check(
 // ── Cost at the head ───────────────────────────────────────────────────
 
 {
-  const tool = { name: "Envio Indexer", toolUrl: "https://envio.dev", source: "RPC" };
+  const tool = { name: "Envio Indexer", toolUrl: "https://envio.dev" };
   const measured = toHeadCostRow(tool, {
     "base-p50-ms": 233,
     "base-cpu-ms-per-block": 4.2,
@@ -825,42 +826,56 @@ check(
     "base-kb-per-block": 41,
   })!;
   check(
-    "a head-cost row adds the database to the tool and shows both",
-    JSON.stringify(measured.cells) ===
-      JSON.stringify([
-        "[Envio Indexer](https://envio.dev)",
-        "5.5 ms (4.2 ms + 1.3 ms)",
-        "400 MB (310 MB + 90 MB)",
-        "2.05",
-        "1.1",
-        "41 KB",
-      ]),
-    JSON.stringify(measured.cells)
+    "a head-cost row gives the tool and its database a column each",
+    JSON.stringify(measured) ===
+      JSON.stringify({
+        name: "Envio Indexer",
+        cells: ["[Envio Indexer](https://envio.dev)", "4.2", "1.3", "310", "90", "2.05", "41"],
+      }),
+    JSON.stringify(measured)
   );
-  const noDatabase = toHeadCostRow({ ...tool, name: "Ponder" }, {
+  const ponder = { name: "Ponder", toolUrl: "https://ponder.sh" };
+  const noDatabase = toHeadCostRow(ponder, {
     "base-cpu-ms-per-block": 3,
     "base-memory-mb": 200,
     "base-calls-per-block": 1,
   })!;
   check(
-    "a database the meter did not find reads as not measured, never as free",
-    noDatabase.cells[1] === "3.0 ms (database not measured)" &&
-      noDatabase.cells[2] === "200 MB (database not measured)",
+    "a figure the meter did not take reads as a dash, never as zero",
+    JSON.stringify(noDatabase.cells) ===
+      JSON.stringify(["[Ponder](https://ponder.sh)", "3.0", "—", "200", "—", "1.00", "—"]),
     JSON.stringify(noDatabase.cells)
   );
   check(
-    "a tool that was never at the head has no head-cost row",
+    "a tool that was never at the head has no figures",
     toHeadCostRow(tool, { "base-p50-ms": 233 }) === null
   );
-  const table = buildHeadCostTable([measured, noDatabase]);
-  const back = parsePublishedHeadCost(`${HEAD_COST_START}\n${table}\n${HEAD_COST_END}`, "RPC");
+  const rindexer = unmeasuredHeadCostRow(
+    { name: "Rindexer", toolUrl: "https://rindexer.xyz" },
+    "no replayed block reached the database"
+  );
+  const table = buildHeadCostTable(
+    [measured, rindexer, noDatabase],
+    ["Ponder", "Envio Indexer", "Rindexer"]
+  );
   check(
-    "a published head-cost table reads back row for row, cheapest first",
-    JSON.stringify(back.map((r) => [r.key, r.cells])) ===
-      JSON.stringify([
-        ["Ponder|RPC", noDatabase.cells],
-        ["Envio Indexer|RPC", measured.cells],
-      ]),
+    "the head-cost table follows the given order and says why a row is empty",
+    table ===
+      [
+        "| tool | CPU per block, ms<br>indexer | CPU per block, ms<br>database | peak memory, MB<br>indexer | peak memory, MB<br>database | RPC calls<br>per block | received<br>per block, KB |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| [Ponder](https://ponder.sh) | 3.0 | — | 200 | — | 1.00 | — |",
+        "| [Envio Indexer](https://envio.dev) | 4.2 | 1.3 | 310 | 90 | 2.05 | 41 |",
+        "| [Rindexer](https://rindexer.xyz) | — | — | — | — | — | — |",
+        "",
+        "- **Rindexer** — no replayed block reached the database",
+      ].join("\n"),
+    table
+  );
+  const back = parsePublishedHeadCost(`${HEAD_COST_START}\n${table}\n${HEAD_COST_END}`);
+  check(
+    "a published head-cost table reads back the rows with figures",
+    JSON.stringify(back) === JSON.stringify([noDatabase, measured]),
     JSON.stringify(back)
   );
 }

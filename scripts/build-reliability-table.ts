@@ -38,6 +38,7 @@ import {
   marked,
   parsePublishedReliability,
   reliabilityRowKey,
+  sortReliabilityRows,
   toReliabilityRow,
   unrunRow,
   RELIABILITY_END,
@@ -49,6 +50,7 @@ import {
   buildHeadCostTable,
   parsePublishedHeadCost,
   toHeadCostRow,
+  unmeasuredHeadCostRow,
   HEAD_COST_END,
   HEAD_COST_START,
   type HeadCostRow,
@@ -92,11 +94,26 @@ const readme = existsSync(README) ? readFileSync(README, "utf8") : "";
 const published = parsePublishedReliability(readme);
 
 const headCost: HeadCostRow[] = [];
+
+/** Why the replay has no figures for a tool, from its block-to-row-base run. */
+function headCostMissing(result: ToolReliability): string {
+  const run = result.runs.find((r) => r.scenario === "block-to-row-base");
+  if (!run || !reached(run)) return "the replayed Base did not run for it";
+  const detail = Object.values(run.checks).find((outcome) => outcome.status !== "pass");
+  return detail && "detail" in detail ? detail.detail : "the replay measured nothing";
+}
+
+/** The address of a markdown link cell. */
+function linkUrl(cell: string): string {
+  return cell.match(/\]\(([^)]+)\)/)?.[1] ?? "";
+}
 for (const result of mergeToolResults(collected)) {
   const score = scoreTool(result);
   const row = toReliabilityRow(score, measuresOf(score));
-  const costRow = toHeadCostRow(result, measuresOf(score));
-  if (costRow) headCost.push(costRow);
+  headCost.push(
+    toHeadCostRow(result, measuresOf(score)) ??
+      unmeasuredHeadCostRow(result, headCostMissing(result))
+  );
   // The columns this run reported for the tool: a column is reported when
   // any of its scenarios ran, whatever they could measure. A scenario the job
   // never reached is not one that ran.
@@ -149,15 +166,21 @@ const table = buildReliabilityTable(rows);
 console.log(table);
 writeFileSync(join(OUT_DIR, "reliability-table.md"), table);
 
-// What each tool costs at the head, from the replayed-Base scenario. Every
-// reliability row reads the same generated chain, so the source is one for
-// all of them; a tool this run measured nothing for keeps its last figures.
-const headCostSource = TOOLS[RELIABILITY_TOOLS[0]].source;
-const freshCost = new Set(headCost.map((r) => r.key));
-for (const prior of parsePublishedHeadCost(readme, headCostSource)) {
-  if (!freshCost.has(prior.key)) headCost.push({ ...prior, carriedOver: true });
+// What each tool costs at the head, from the replayed-Base scenario, in the
+// reliability table's row order. A tool this run measured nothing for keeps
+// its last figures; one with none ever gets a row saying why.
+const headCostOrder = sortReliabilityRows(rows).map((row) => row.name);
+for (const prior of parsePublishedHeadCost(readme)) {
+  const at = headCost.findIndex((row) => row.name === prior.name);
+  if (at === -1) headCost.push({ ...prior, carriedOver: true });
+  else if (headCost[at].reason) headCost[at] = { ...prior, carriedOver: true };
 }
-const headCostTable = buildHeadCostTable(headCost);
+for (const row of rows) {
+  if (headCost.some((cost) => cost.name === row.name)) continue;
+  const reason = row.notes.flatMap((note) => note.unmeasured)[0] ?? "not measured yet";
+  headCost.push(unmeasuredHeadCostRow({ name: row.name, toolUrl: linkUrl(row.tool) }, reason));
+}
+const headCostTable = buildHeadCostTable(headCost, headCostOrder);
 console.log(`\n${headCostTable}`);
 writeFileSync(join(OUT_DIR, "reliability-head-cost.md"), headCostTable);
 
@@ -184,7 +207,10 @@ if (process.env.UPDATE_README === "1") {
   const costEnd = updated.indexOf(HEAD_COST_END);
   if (costStart !== -1 && costEnd > costStart) {
     // Written without the carried marks, like the throughput tables.
-    const readmeCost = buildHeadCostTable(headCost.map((r) => ({ ...r, carriedOver: false })));
+    const readmeCost = buildHeadCostTable(
+      headCost.map((r) => ({ ...r, carriedOver: false })),
+      headCostOrder
+    );
     updated =
       `${updated.slice(0, costStart + HEAD_COST_START.length)}\n${readmeCost}\n` +
       updated.slice(costEnd);

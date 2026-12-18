@@ -2,7 +2,7 @@
 
 What does it take to run? The [State Aggregation](../erc20-account-balances/README.md) logic again — transfers and approvals stored, balances and allowances aggregated — on USDC, with what each tool used to index the same 20,000 blocks measured as it does.
 
-The cost is measured over a fixed range rather than over the speed windows. A window is a fixed time, so each tool gets as far as its speed takes it, and the state it holds at the end — what its memory is mostly made of — grows with that: a fast tool would show the memory of a far bigger job. A fixed range is the same job for every tool, so its figures are totals that compare directly.
+The cost is measured over a fixed range, and that range is the case's only run: there is no speed window, and the table is ordered by the time the range took. A window is a fixed time, so each tool gets as far as its speed takes it, and the state it holds at the end — what its memory is mostly made of — grows with that: a fast tool would show the memory of a far bigger job. A fixed range is the same job for every tool, so its figures are totals that compare directly.
 
 USDC rather than rETH because the range has to load the tools: 20,000 blocks of USDC hold 175,830 events and 59,599 balances, where rETH has a few hundred holders that fit in memory within seconds.
 
@@ -12,7 +12,7 @@ USDC rather than rETH because the range has to load the tools: 20,000 blocks of 
 - **Events Indexed**: Transfer and Approval events
 - **Block Range**: 18,600,000 to latest
 - **Verification Range**: 18,600,000 to 18,619,999 — the cost range: indexed to completion within 30 minutes, measured, then checked against `expected.json`
-- **Throughput Window**: 100 seconds, as in every case
+- **Throughput Window**: none — the cost range is the only run
 - **Features**: `event decoding`, `storage write`, `storage update on conflict`
 
 ## Case Logic
@@ -60,11 +60,11 @@ Requires Node 23.6+, Docker, a Rust toolchain (for the rindexer implementation),
 ENVIO_API_TOKEN=your-token node cases/usdc-account-balances/run.ts
 ```
 
-Each indexer indexes the cost range to completion — its cost is measured as it does, and its database is then checked against `expected.json` and measured — before re-running for the throughput window. Indexers too slow to finish the range within that window skip it and report their rate from the range run.
+Each indexer indexes the cost range to completion — its cost is measured as it does, and its database is then checked against `expected.json`. That is the whole run: the case has no throughput window.
 
-The range run is capped at thirty minutes. An indexer that has not finished by then is stopped there and verified on what it did index, so its row carries a rate and a note naming the share of the data it is missing, and its cost row says it did not finish.
+The range run is capped at thirty minutes. An indexer that has not finished by then is stopped there, and its row says "over 30 min" with no figures beside it.
 
-Measuring CPU and memory needs cgroups the harness may create — root, or `sudo` without a password, as GitHub's runners have. Without them the case still runs and verifies, and its cost table shows dashes.
+Measuring CPU and memory needs cgroups the harness may create — root, or `sudo` without a password, as GitHub's runners have. Without them the case still runs and verifies, and the CPU and memory columns show dashes.
 
 Run a specific indexer:
 

@@ -7,7 +7,8 @@
 // row reads HyperSync or SQD Network, which the table caption says.
 //
 // Every figure is per replayed block, so a tool is not charged for the length
-// of the replay, and the tool is kept apart from its database.
+// of the replay, and the tool is kept apart from its database. Rows follow
+// the reliability table's order, so a tool sits on the same line in both.
 
 /** Measures the table reads, as block-to-row-base publishes them. */
 const MEASURES = [
@@ -16,7 +17,6 @@ const MEASURES = [
   "base-memory-mb",
   "base-db-memory-mb",
   "base-calls-per-block",
-  "base-requests-per-block",
   "base-kb-per-block",
 ] as const;
 
@@ -25,26 +25,24 @@ export const HEAD_COST_END = "<!-- HEAD-COST:END -->";
 
 const COLUMNS = [
   "tool",
-  "CPU per block",
-  "peak memory",
-  "RPC calls per block",
-  "requests per block",
-  "served per block",
+  "CPU per block, ms<br>indexer",
+  "CPU per block, ms<br>database",
+  "peak memory, MB<br>indexer",
+  "peak memory, MB<br>database",
+  "RPC calls<br>per block",
+  "received<br>per block, KB",
 ];
 
 const NO_VALUE = "—";
 
 export interface HeadCostRow {
-  /** Display name and source, as the reliability table keys its rows. */
-  key: string;
-  /** Sort key: total CPU per block, cheapest first; unmeasured rows last. */
-  cpu: number;
+  /** The tool's display name: rows are ordered and carried by it. */
+  name: string;
+  /** Tool link, then one cell per figure column. */
   cells: string[];
+  /** Why the row has no figures; said under the table. */
+  reason?: string;
   carriedOver?: boolean;
-}
-
-function split(total: string, tool: string, database: string | null): string {
-  return database === null ? `${total} (database not measured)` : `${total} (${tool} + ${database})`;
 }
 
 /**
@@ -52,65 +50,73 @@ function split(total: string, tool: string, database: string | null): string {
  * tool that never caught up was never at the head to be measured there.
  */
 export function toHeadCostRow(
-  tool: { name: string; toolUrl: string; source: string },
+  tool: { name: string; toolUrl: string },
   measures: Record<string, number>
 ): HeadCostRow | null {
   if (!MEASURES.some((id) => measures[id] !== undefined)) return null;
-  const cpu = measures["base-cpu-ms-per-block"];
-  const dbCpu = measures["base-db-cpu-ms-per-block"];
-  const memory = measures["base-memory-mb"];
-  const dbMemory = measures["base-db-memory-mb"];
-  const ms = (n: number) => `${n.toFixed(1)} ms`;
-  const mb = (n: number) => `${Math.round(n)} MB`;
-  const number = (id: string, unit = "") =>
-    measures[id] === undefined ? NO_VALUE : `${measures[id]}${unit}`;
+  const figure = (id: (typeof MEASURES)[number], digits: number) =>
+    measures[id] === undefined ? NO_VALUE : measures[id].toFixed(digits);
   return {
-    key: `${tool.name}|${tool.source}`,
-    cpu: cpu === undefined ? Number.POSITIVE_INFINITY : cpu + (dbCpu ?? 0),
+    name: tool.name,
     cells: [
       `[${tool.name}](${tool.toolUrl})`,
-      cpu === undefined
-        ? NO_VALUE
-        : split(ms(cpu + (dbCpu ?? 0)), ms(cpu), dbCpu === undefined ? null : ms(dbCpu)),
-      memory === undefined
-        ? NO_VALUE
-        : split(mb(memory + (dbMemory ?? 0)), mb(memory), dbMemory === undefined ? null : mb(dbMemory)),
-      number("base-calls-per-block"),
-      number("base-requests-per-block"),
-      number("base-kb-per-block", " KB"),
+      figure("base-cpu-ms-per-block", 1),
+      figure("base-db-cpu-ms-per-block", 1),
+      figure("base-memory-mb", 0),
+      figure("base-db-memory-mb", 0),
+      figure("base-calls-per-block", 2),
+      figure("base-kb-per-block", 0),
     ],
   };
 }
 
-export function buildHeadCostTable(rows: HeadCostRow[]): string {
-  if (rows.length === 0) return "_Not measured yet._";
-  const sorted = [...rows].sort((a, b) => a.cpu - b.cpu);
+/** A row for a tool the replay measured nothing for, saying why. */
+export function unmeasuredHeadCostRow(
+  tool: { name: string; toolUrl: string },
+  reason: string
+): HeadCostRow {
+  return {
+    name: tool.name,
+    cells: [`[${tool.name}](${tool.toolUrl})`, ...COLUMNS.slice(1).map(() => NO_VALUE)],
+    reason,
+  };
+}
+
+/**
+ * The table, rows in the order given (the reliability table's tool names);
+ * a tool the order does not name goes last.
+ */
+export function buildHeadCostTable(rows: HeadCostRow[], order: string[]): string {
+  if (rows.every((row) => row.reason)) return "_Not measured yet._";
+  const rank = (row: HeadCostRow) => {
+    const at = order.indexOf(row.name);
+    return at === -1 ? order.length : at;
+  };
+  const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
   const lines = [
     `| ${COLUMNS.join(" | ")} |`,
-    `| ${COLUMNS.map(() => "---").join(" | ")} |`,
+    `| ${COLUMNS.map((_, i) => (i === 0 ? "---" : "---:")).join(" | ")} |`,
     ...sorted.map((row) => {
       const [tool, ...rest] = row.cells;
       return `| ${[row.carriedOver ? `${tool} ⚠️` : tool, ...rest].join(" | ")} |`;
     }),
   ];
-  const carried = sorted.filter((r) => r.carriedOver).map((r) => r.key.split("|")[0]);
-  if (carried.length > 0) {
-    lines.push(
-      "",
-      `> ⚠️ ${carried.join(", ")} — carried forward from a previous run; ` +
-        `the latest run measured nothing for it at the head.`
-    );
-  }
+  const notes = [
+    ...sorted.filter((r) => r.reason).map((r) => `- **${r.name}** — ${r.reason}`),
+    ...sorted
+      .filter((r) => r.carriedOver)
+      .map((r) => `- **${r.name}** ⚠️ — carried forward from a previous run; the latest run measured nothing for it at the head.`),
+  ];
+  if (notes.length > 0) lines.push("", ...notes);
   return lines.join("\n");
 }
 
 /**
  * Read back a published head-cost table, so a tool whose run produced nothing
- * keeps its last figures. The source is not a column - every row is the same
- * generated chain - so rows are keyed by the tool's name and the source the
- * caller says the table is on.
+ * keeps its last figures. Rows without figures are not read: their reason is
+ * rebuilt from the run that has none.
  */
-export function parsePublishedHeadCost(markdown: string, source: string): HeadCostRow[] {
+export function parsePublishedHeadCost(markdown: string): HeadCostRow[] {
   const start = markdown.indexOf(HEAD_COST_START);
   const end = markdown.indexOf(HEAD_COST_END);
   if (start === -1 || end === -1 || end < start) return [];
@@ -118,15 +124,11 @@ export function parsePublishedHeadCost(markdown: string, source: string): HeadCo
   for (const line of markdown.slice(start + HEAD_COST_START.length, end).split("\n")) {
     if (!line.trim().startsWith("|")) continue;
     const cells = line.split("|").slice(1, -1).map((c) => c.trim());
-    if (cells.length < COLUMNS.length || cells[0] === COLUMNS[0] || /^-+$/.test(cells[1])) continue;
+    if (cells.length !== COLUMNS.length || cells[0] === COLUMNS[0] || /^-+:?$/.test(cells[1])) continue;
+    if (cells.slice(1).every((c) => c === NO_VALUE)) continue;
     const tool = cells[0].replace(/\s*⚠️\s*$/, "").trim();
     const name = (tool.match(/^\[([^\]]+)\]/)?.[1] ?? tool).trim();
-    const cpu = parseFloat(cells[1]);
-    rows.push({
-      key: `${name}|${source}`,
-      cpu: Number.isFinite(cpu) ? cpu : Number.POSITIVE_INFINITY,
-      cells: [tool, ...cells.slice(1)],
-    });
+    rows.push({ name, cells: [tool, ...cells.slice(1)] });
   }
   return rows;
 }

@@ -262,20 +262,6 @@ const costed = result({
   },
 });
 const costRow = toCostRow(costed)!;
-check(
-  "a cost row gives totals, splits tool from database, and lists every request",
-  JSON.stringify(costRow.cells) ===
-    JSON.stringify({
-      tool: "[Envio Indexer](https://envio.dev)",
-      source: `[HyperSync](${HYPERSYNC})`,
-      time: "1 min 35 s",
-      cpu: "34.0 s (22.0 s + 12.0 s)",
-      memory: "640 MB (520 MB + 130 MB)",
-      requests: "HyperSync query 14 · eth_blockNumber 3 · HyperSync height 3 · eth_chainId 1",
-    }),
-  JSON.stringify(costRow.cells)
-);
-
 const unmeasured = toCostRow(
   result({
     name: "Ponder",
@@ -293,19 +279,6 @@ const unmeasured = toCostRow(
     },
   })
 )!;
-check(
-  "a database or source that was not measured says so, never reads as free",
-  JSON.stringify(unmeasured.cells) ===
-    JSON.stringify({
-      tool: "[Ponder](https://example.test)",
-      source: `[RPC](${HYPERRPC})`,
-      time: "20 min 50 s",
-      cpu: "3,000 s (database not measured)",
-      memory: "300 MB (database not measured)",
-      requests: "HyperSync not counted",
-    }),
-  JSON.stringify(unmeasured.cells)
-);
 const unfinished = toCostRow(
   result({
     name: "SubQuery",
@@ -319,37 +292,63 @@ const unfinished = toCostRow(
     },
   })
 )!;
-check(
-  "a tool that did not finish the range shows no part-way figures",
-  JSON.stringify(unfinished.cells) ===
-    JSON.stringify({
-      tool: "[SubQuery](https://example.test)",
-      source: `[RPC](${HYPERRPC})`,
-      time: "did not finish in 30 min",
-      cpu: "—",
-      memory: "—",
-      requests: "—",
-    }),
-  JSON.stringify(unfinished.cells)
-);
+const mismatched = toCostRow(
+  result({
+    name: "Rindexer",
+    correctness: "mismatch",
+    correctnessDetail: "3 balances differ",
+    cost: {
+      completed: true,
+      seconds: 20.4,
+      limitSeconds: 1_800,
+      resources: {
+        seconds: 20.4,
+        cpuSeconds: { indexer: 9.04, database: 2.5 },
+        peakMemoryBytes: { indexer: 2_048 * MB, database: 90 * MB, total: 2_138 * MB },
+      },
+      requests: { eth_getLogs: 21 },
+      uncounted: null,
+    },
+  })
+)!;
 check("a result without cost has no cost row", toCostRow(result({ name: "Rindexer" })) === null);
 
-// Ordered by the speed table, and read back verbatim for carry-forward.
-const costTable = buildCostTable([unmeasured, costRow], [costRow.key, unmeasured.key]);
-const costPublished =
-  `x\n<!-- COST:case-a:START -->\n${costTable}\n<!-- COST:case-a:END -->\n`;
-const costBack = parsePublishedCostTable(costPublished, "case-a");
+// Fastest first, unfinished last; a figure not taken is a dash, never zero.
+const costTable = buildCostTable([unfinished, unmeasured, mismatched, costRow]);
 check(
-  "a published cost table reads back row for row, in speed order",
-  JSON.stringify(costBack) === JSON.stringify([costRow, unmeasured]),
+  "the cost table orders by time and gives every figure a column of its own",
+  costTable ===
+    [
+      "| tool | source | data | time | CPU, s<br>indexer | CPU, s<br>database | peak memory, MB<br>indexer | peak memory, MB<br>database | requests to the source |",
+      "| --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | --- |",
+      `| [Rindexer](https://example.test) | [RPC](${HYPERRPC}) | ❌ | 20 s | 9.0 | 2.5 | 2,048 | 90 | 21 eth_getLogs |`,
+      `| [Envio Indexer](https://envio.dev) | [HyperSync](${HYPERSYNC}) | ✅ | 1 min 35 s | 22.0 | 12.0 | 520 | 130 | 14 HyperSync query<br>3 eth_blockNumber<br>3 HyperSync height<br>1 eth_chainId |`,
+      `| [Ponder](https://example.test) | [RPC](${HYPERRPC}) | ✅ | 20 min 50 s | 3,000 | — | 300 | — | HyperSync: not counted |`,
+      `| [SubQuery](https://example.test) | [RPC](${HYPERRPC}) | — | over 30 min | — | — | — | — | — |`,
+      "",
+      "- **Rindexer via RPC** — 3 balances differ",
+      "- **Ponder via RPC** — its HyperSync address is fixed inside the tool, so its requests could not be counted",
+      "- **SubQuery via RPC** — did not finish the range in 30 minutes",
+    ].join("\n"),
+  costTable
+);
+
+const costPublished =
+  `x\n<!-- BENCHMARK:case-a:START -->\n${costTable}\n<!-- BENCHMARK:case-a:END -->\n`;
+const costBack = parsePublishedCostTable(costPublished, "case-a");
+const withoutNote = ({ note: _, ...row }: typeof costRow) => row;
+check(
+  "a published cost table reads back row for row, without the notes",
+  JSON.stringify(costBack) ===
+    JSON.stringify([mismatched, costRow, unmeasured, unfinished].map(withoutNote)),
   JSON.stringify(costBack)
 );
 check(
   "a carried cost row is marked and reads back without the mark",
   (() => {
-    const table = buildCostTable([{ ...costRow, carriedOver: true }], []);
+    const table = buildCostTable([{ ...costRow, carriedOver: true }]);
     const back = parsePublishedCostTable(
-      `<!-- COST:c:START -->\n${table}\n<!-- COST:c:END -->`,
+      `<!-- BENCHMARK:c:START -->\n${table}\n<!-- BENCHMARK:c:END -->`,
       "c"
     );
     return table.includes("⚠️") && JSON.stringify(back) === JSON.stringify([costRow]);

@@ -1,163 +1,152 @@
 // The running-cost table: what each tool used to index the same fixed range of
-// blocks - CPU and peak memory, each split into the tool and its database, and
-// every request it made to its data source.
+// blocks - time, CPU and peak memory for the tool and its database, and every
+// request it made to its data source.
 //
-// A table of its own rather than more columns on the speed table, and taken
-// from a run of its own. The speed table's windows are a fixed time, so each
-// tool gets as far as its speed takes it, and the state it holds at the end -
-// what its memory is mostly made of - differs with that: a fast tool would show
-// the memory of a far bigger job. The cost range is a fixed amount of work that
-// every tool runs to the end, so its figures are totals for the same job.
+// The range is a fixed amount of work that every tool runs to the end, so its
+// figures are totals for the same job and can be compared row against row. A
+// timed window could not do that: each tool gets as far as its speed takes it,
+// and the state it holds at the end - what its memory is mostly made of -
+// differs with that.
 //
-// Its rows follow the speed table's order and carry no ranking of their own.
+// Rows are ordered by the time the range took, fastest first; a tool that did
+// not finish goes after every tool that did. Figures are plain numbers in
+// columns whose header carries the unit, so a column reads down.
 
 import type { BenchmarkResult, RunCost } from "./result.ts";
 
 export interface CostRow {
-  /** Matches the speed table's row, by tool name and source. */
+  /** Tool name and source, as the speed tables key their rows. */
   key: string;
-  cells: {
-    tool: string;
-    source: string;
-    time: string;
-    cpu: string;
-    memory: string;
-    requests: string;
-  };
+  /** Whole seconds the range took, as shown; null for a run that did not finish. */
+  seconds: number | null;
+  /** Tool link, source link, then one cell per remaining column. */
+  cells: string[];
+  /** Said under the table: a data mismatch, or what was not counted. */
+  note?: string;
   /** Re-published from the README because this run measured no cost for it. */
   carriedOver?: boolean;
 }
 
-const COLUMNS = ["tool", "source", "time", "CPU", "peak memory", "requests to the data source"];
+const COLUMNS = [
+  "tool",
+  "source",
+  "data",
+  "time",
+  "CPU, s<br>indexer",
+  "CPU, s<br>database",
+  "peak memory, MB<br>indexer",
+  "peak memory, MB<br>database",
+  "requests to the source",
+];
+
+/** Figures align right; names, the data mark and the request list do not. */
+const ALIGN = ["---", "---", ":---:", "---:", "---:", "---:", "---:", "---:", "---"];
 
 const NO_VALUE = "—";
 
-/** Cells of a figure split between the tool and its database. */
-function split(
-  total: number,
-  indexer: string,
-  database: string | null,
-  format: (n: number) => string
-): string {
-  return database === null
-    ? `${format(total)} (database not measured)`
-    : `${format(total)} (${indexer} + ${database})`;
-}
-
-function seconds(n: number): string {
-  return n >= 100 ? `${Math.round(n).toLocaleString("en-US")} s` : `${n.toFixed(1)} s`;
-}
-
 function duration(s: number): string {
-  if (s < 60) return `${s.toFixed(0)} s`;
+  if (s < 60) return `${Math.round(s)} s`;
   const minutes = Math.floor(s / 60);
-  return `${minutes} min ${Math.round(s - minutes * 60)} s`;
+  return `${minutes} min ${String(Math.round(s - minutes * 60)).padStart(2, "0")} s`;
 }
 
-function megabytes(bytes: number): string {
-  const mb = bytes / 2 ** 20;
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+function cpuSeconds(n: number | null): string {
+  if (n === null) return NO_VALUE;
+  return n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(1);
 }
 
-function cpuCell(cost: RunCost): string {
-  const r = cost.resources;
-  if (!r) return NO_VALUE;
-  const db = r.cpuSeconds.database;
-  return split(
-    r.cpuSeconds.indexer + (db ?? 0),
-    seconds(r.cpuSeconds.indexer),
-    db === null ? null : seconds(db),
-    seconds
-  );
-}
-
-function memoryCell(cost: RunCost): string {
-  const r = cost.resources;
-  if (!r) return NO_VALUE;
-  const db = r.peakMemoryBytes.database;
-  return split(
-    r.peakMemoryBytes.total,
-    megabytes(r.peakMemoryBytes.indexer),
-    db === null ? null : megabytes(db),
-    megabytes
-  );
+function megabytes(bytes: number | null): string {
+  return bytes === null ? NO_VALUE : Math.round(bytes / 2 ** 20).toLocaleString("en-US");
 }
 
 /**
- * Every request, most made first. Kinds are listed side by side and never
+ * One kind of request per line, count first, most made first. Kinds are never
  * added up: one HyperSync query can cover fifty thousand blocks where one RPC
  * call covers one, so a total would compare nothing.
  */
 function requestsCell(cost: RunCost): string {
   const listed = Object.entries(cost.requests)
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([what, n]) => `${what} ${n.toLocaleString("en-US")}`);
-  if (cost.uncounted) listed.push(`${cost.uncounted} not counted`);
-  return listed.length > 0 ? listed.join(" · ") : "none";
+    .map(([what, n]) => `${n.toLocaleString("en-US")} ${what}`);
+  if (cost.uncounted) listed.push(`${cost.uncounted}: not counted`);
+  return listed.length > 0 ? listed.join("<br>") : "none";
+}
+
+function dataCell(result: BenchmarkResult): string {
+  if (result.correctness === "ok") return "✅";
+  return result.correctness === "mismatch" ? "❌" : "❓";
 }
 
 /** The row for a result, or null for one with no cost to show. */
 export function toCostRow(result: BenchmarkResult): CostRow | null {
   const cost = result.cost;
   if (!cost || result.unsupported) return null;
-  const tool = `[${result.name}](${result.toolUrl})`;
-  const source = `[${result.source}](${result.sourceUrl})`;
-  // A tool that did not finish did part of the job, and its figures would sit
-  // beside totals for the whole of it.
+  const key = `${result.name}|${result.source}`;
+  const head = [`[${result.name}](${result.toolUrl})`, `[${result.source}](${result.sourceUrl})`];
+  const notes: string[] = [];
+  if (result.correctness !== "ok" && result.correctnessDetail) notes.push(result.correctnessDetail);
+  if (cost.uncounted) {
+    notes.push(
+      `its ${cost.uncounted} address is fixed inside the tool, so its requests could not be counted`
+    );
+  }
+  // A tool that did not finish did part of the job: its figures would sit
+  // beside totals for the whole of it, so none are shown.
   if (!cost.completed) {
     return {
-      key: `${result.name}|${result.source}`,
-      cells: {
-        tool,
-        source,
-        time: `did not finish in ${Math.round(cost.limitSeconds / 60)} min`,
-        cpu: NO_VALUE,
-        memory: NO_VALUE,
-        requests: NO_VALUE,
-      },
+      key,
+      seconds: null,
+      cells: [
+        ...head,
+        NO_VALUE,
+        `over ${Math.round(cost.limitSeconds / 60)} min`,
+        ...COLUMNS.slice(4).map(() => NO_VALUE),
+      ],
+      note: [`did not finish the range in ${Math.round(cost.limitSeconds / 60)} minutes`, ...notes].join("; "),
     };
   }
+  const r = cost.resources;
   return {
-    key: `${result.name}|${result.source}`,
-    cells: {
-      tool,
-      source,
-      time: duration(cost.seconds),
-      cpu: cpuCell(cost),
-      memory: memoryCell(cost),
-      requests: requestsCell(cost),
-    },
+    key,
+    seconds: Math.round(cost.seconds),
+    cells: [
+      ...head,
+      dataCell(result),
+      duration(cost.seconds),
+      cpuSeconds(r ? r.cpuSeconds.indexer : null),
+      cpuSeconds(r ? r.cpuSeconds.database : null),
+      megabytes(r ? r.peakMemoryBytes.indexer : null),
+      megabytes(r ? r.peakMemoryBytes.database : null),
+      requestsCell(cost),
+    ],
+    ...(notes.length > 0 ? { note: notes.join("; ") } : {}),
   };
 }
 
-/**
- * Render the rows in the order of `order` - the speed table's row keys, best
- * first - with any row the speed table lacks at the end.
- */
-export function buildCostTable(rows: CostRow[], order: string[]): string {
-  if (rows.length === 0) return "_No cost measured._";
-  const rank = (row: CostRow) => {
-    const at = order.indexOf(row.key);
-    return at === -1 ? order.length : at;
-  };
-  const sorted = [...rows].sort((a, b) => rank(a) - rank(b));
+/** Render the rows fastest first, with unfinished runs after every finished one. */
+export function buildCostTable(rows: CostRow[]): string {
+  if (rows.length === 0) return "_Not measured yet._";
+  const sorted = [...rows].sort(
+    (a, b) =>
+      (a.seconds ?? Number.POSITIVE_INFINITY) - (b.seconds ?? Number.POSITIVE_INFINITY) ||
+      a.key.localeCompare(b.key)
+  );
   const lines = [
     `| ${COLUMNS.join(" | ")} |`,
-    `| ${COLUMNS.map(() => "---").join(" | ")} |`,
+    `| ${ALIGN.join(" | ")} |`,
     ...sorted.map((row) => {
-      const c = row.cells;
-      const tool = row.carriedOver ? `${c.tool} ⚠️` : c.tool;
-      return `| ${[tool, c.source, c.time, c.cpu, c.memory, c.requests].join(" | ")} |`;
+      const [tool, ...rest] = row.cells;
+      return `| ${[row.carriedOver ? `${tool} ⚠️` : tool, ...rest].join(" | ")} |`;
     }),
   ];
-  const carried = sorted.filter((r) => r.carriedOver).map((r) => r.key.split("|")[0]);
-  if (carried.length > 0) {
-    lines.push(
-      "",
-      `> ⚠️ ${carried.join(", ")} — carried forward from a previous run; ` +
-        `the latest run measured no cost for it.`
-    );
-  }
+  const label = (row: CostRow) => row.key.replace("|", " via ");
+  const notes = [
+    ...sorted.filter((r) => r.note).map((r) => `- **${label(r)}** — ${r.note}`),
+    ...sorted
+      .filter((r) => r.carriedOver)
+      .map((r) => `- **${label(r)}** ⚠️ — carried forward from a previous run; the latest run measured no cost for it.`),
+  ];
+  if (notes.length > 0) lines.push("", ...notes);
   return lines.join("\n");
 }
 
@@ -166,13 +155,22 @@ function linkText(cell: string): string {
   return (cell.match(/^\[([^\]]+)\]/)?.[1] ?? cell).trim();
 }
 
+/** "12 min 05 s" or "6 s" → seconds; anything else is a run that did not finish. */
+function parseDuration(cell: string): number | null {
+  const m = cell.match(/^(?:(\d+) min )?(\d+) s$/);
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
+}
+
 /**
- * Read back a cost table this module rendered, so a row whose job failed keeps
- * its last published figures rather than vanishing. Cells are kept verbatim.
+ * Read back a cost table this module rendered, from the case's BENCHMARK
+ * markers - where other cases have their speed table - so a row whose job
+ * failed keeps its last published figures rather than vanishing. Cells are
+ * kept verbatim; the note under a row is not, and is rebuilt only when the row
+ * is measured again.
  */
 export function parsePublishedCostTable(markdown: string, benchCase: string): CostRow[] {
-  const startMarker = `<!-- COST:${benchCase}:START -->`;
-  const endMarker = `<!-- COST:${benchCase}:END -->`;
+  const startMarker = `<!-- BENCHMARK:${benchCase}:START -->`;
+  const endMarker = `<!-- BENCHMARK:${benchCase}:END -->`;
   const start = markdown.indexOf(startMarker);
   const end = markdown.indexOf(endMarker);
   if (start === -1 || end === -1 || end < start) return [];
@@ -181,19 +179,13 @@ export function parsePublishedCostTable(markdown: string, benchCase: string): Co
   for (const line of markdown.slice(start + startMarker.length, end).split("\n")) {
     if (!line.trim().startsWith("|")) continue;
     const cells = line.split("|").slice(1, -1).map((c) => c.trim());
-    if (cells.length < COLUMNS.length) continue;
-    if (cells[0] === COLUMNS[0] || /^-+$/.test(cells[1] ?? "")) continue;
+    if (cells.length !== COLUMNS.length) continue;
+    if (cells[0] === COLUMNS[0] || /^:?-+:?$/.test(cells[1])) continue;
     const tool = cells[0].replace(/\s*⚠️\s*$/, "").trim();
     rows.push({
       key: `${linkText(tool)}|${linkText(cells[1])}`,
-      cells: {
-        tool,
-        source: cells[1],
-        time: cells[2],
-        cpu: cells[3],
-        memory: cells[4],
-        requests: cells[5],
-      },
+      seconds: parseDuration(cells[3]),
+      cells: [tool, ...cells.slice(1)],
     });
   }
   return rows;

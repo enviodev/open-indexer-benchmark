@@ -16,9 +16,11 @@
 //
 //     On the case that measures running cost, this is also the run the cost is
 //     measured over: the same fixed work for every tool, with a longer limit of
-//     the case's own, and every request to a source counted by a relay.
+//     the case's own, and every request to a source counted by a relay. That
+//     case runs nothing else: its table is the cost range alone.
 //
-//   Phase B (throughput) — only for indexers that finished phase A in under
+//   Phase B (throughput) — not on the case that measures cost, and only for
+//     indexers that finished phase A in under
 //     the benchmark window. Wipe state and re-run with an end block just below
 //     the chain head, stopping at whichever comes first: the window elapsing or
 //     the end block being reached. The window is run twice by default and the
@@ -653,16 +655,19 @@ async function benchmarkIndexer(
   // ── Phase B: throughput window ──
   // Only worth running when the indexer got through the verification range in
   // less than the window; otherwise phase A already measured its rate over a
-  // range whose size and event count are known exactly.
-  const runWindow = rangeRun.completed && rangeRun.elapsedS < windowS;
+  // range whose size and event count are known exactly. A case that measures
+  // cost publishes the range run alone, so it never runs the window.
+  const runWindow = !config.cost && rangeRun.completed && rangeRun.elapsedS < windowS;
 
   if (!runWindow) {
     const seconds = rangeRun.elapsedS;
     const blocks = rangeRun.completed ? rangeBlocks : rangeRun.blocks;
     const events = rangeRun.completed ? expected.totalEvents : rangeRun.events;
     console.log(
-      `\n${name}: slower than the ${windowS}s window over the ` +
-        `verification range — reporting its rate from that run.\n`
+      config.cost
+        ? `\n${name}: the cost range is this case's only run — reporting its rate from it.\n`
+        : `\n${name}: slower than the ${windowS}s window over the ` +
+            `verification range — reporting its rate from that run.\n`
     );
     return buildResult(key, verification, {
       blocks,

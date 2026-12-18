@@ -117,7 +117,10 @@ jobs:
           # that measures nothing; the repeat is what a pull request can afford
           # to drop, because it is what turns a signal into a published score.
           if [ "$EVENT" = "pull_request" ]; then
-            echo "scenarios=" >> "$GITHUB_OUTPUT"
+            # TODO before merge: back to every scenario (an empty value).
+            # While the running-cost pull request is in development only the
+            # replayed Base runs, the scenario its head-cost table reads.
+            echo "scenarios=block-to-row-base" >> "$GITHUB_OUTPUT"
             echo "repeats=1" >> "$GITHUB_OUTPUT"
             echo "depth=single" >> "$GITHUB_OUTPUT"
           else
