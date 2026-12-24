@@ -18,7 +18,7 @@ RPC, and `rindexer-hypersync` reads them from
 ### Install rindexer
 
 ```bash
-curl -L https://rindexer.xyz/install.sh | bash -s -- --version 1.2.2
+curl -L https://rindexer.xyz/install.sh | bash -s -- --version 1.2.3
 ```
 
 The HyperSync row needs rindexer v0.43.0 or newer (the release that shipped

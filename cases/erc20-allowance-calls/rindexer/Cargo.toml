@@ -7,7 +7,7 @@ edition = "2021"
 # rindexer's scaffold points this at the master branch; pinned so a benchmark
 # run is reproducible, to the release the no-code scenarios run on
 # (RINDEXER_VERSION in cases/lib/drivers/rindexer.ts).
-rindexer = { git = "https://github.com/joshstevens19/rindexer", tag = "v1.2.2" }
+rindexer = { git = "https://github.com/joshstevens19/rindexer", tag = "v1.2.3" }
 tokio = { version = "1", features = ["full"] }
 alloy = { version = "1.0.41", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }

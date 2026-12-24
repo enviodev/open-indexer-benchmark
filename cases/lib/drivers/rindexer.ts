@@ -27,7 +27,7 @@ export const RINDEXER_DB_URL = `postgresql://postgres:rindexer@localhost:${PG_PO
  * earlier CLI ignores `networks[].hypersync` and quietly serves the run over
  * RPC.
  */
-export const RINDEXER_VERSION = "1.2.2";
+export const RINDEXER_VERSION = "1.2.3";
 
 /** The version of the CLI at `bin`, or null when there is none to ask. */
 async function cliVersion(bin: string): Promise<string | null> {

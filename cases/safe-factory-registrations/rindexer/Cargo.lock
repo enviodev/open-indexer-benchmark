@@ -7844,8 +7844,8 @@ dependencies = [
 
 [[package]]
 name = "rindexer"
-version = "1.2.2"
-source = "git+https://github.com/joshstevens19/rindexer?tag=v1.2.2#1991889687bec20de851331e69c6233f64a6bd00"
+version = "1.2.3"
+source = "git+https://github.com/joshstevens19/rindexer?tag=v1.2.3#3e37c48ff68a929082c0f7a187c8a3ee6fbc7c23"
 dependencies = [
  "alloy 2.9.1",
  "alloy-chains",
