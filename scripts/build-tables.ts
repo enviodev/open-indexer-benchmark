@@ -198,12 +198,12 @@ for (const benchCase of cases) {
     if (verdict?.kind === "shift" && annotate) {
       console.log(
         `::notice::${title}: ${label} moved from ${formatRate(verdict.from)} to ` +
-          `${formatRate(verdict.to)} events/s, and all ${rates.length} runs agree — publishing.`
+          `${formatRate(verdict.to)} rows/s, and all ${rates.length} runs agree — publishing.`
       );
     } else if (verdict?.kind === "recheck") {
       console.log(
         `${title}: ${label} moved from ${formatRate(verdict.from)} to ` +
-          `${formatRate(verdict.to)} events/s and its runs disagree — measuring it again.`
+          `${formatRate(verdict.to)} rows/s and its runs disagree — measuring it again.`
       );
       toRecheck.push(indexer);
     } else if (verdict?.kind === "unstable") {
@@ -316,7 +316,7 @@ for (const benchCase of cases) {
     if (spread.length > 0) {
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `<details><summary>Samples per row (events/s)</summary>\n\n` +
+        `<details><summary>Samples per row (rows/s)</summary>\n\n` +
           `| row | runs | min | median | max |\n| --- | --- | --- | --- | --- |\n` +
           `${spread.join("\n")}\n\n</details>\n\n`
       );

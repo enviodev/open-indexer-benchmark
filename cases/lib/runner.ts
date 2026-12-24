@@ -604,7 +604,7 @@ async function benchmarkIndexer(
     // Rows but no position. Every driver reads the two from different places,
     // and a window that recorded events cannot have covered no blocks — so
     // this is a progress reading that failed or had not been written yet, not
-    // a measurement. Publishing it would put a real events/s next to a
+    // a measurement. Publishing it would put a real rows/s next to a
     // blocks/s of zero.
     if (windowRun.blocks === 0) {
       console.log(
@@ -639,7 +639,7 @@ async function benchmarkIndexer(
     };
     windowRuns.push(run);
     console.log(
-      `Run ${attempt}: ${formatRate(run.eventsPerSec)} events/s, ${formatRate(
+      `Run ${attempt}: ${formatRate(run.eventsPerSec)} rows/s, ${formatRate(
         run.blocksPerSec
       )} blocks/s\n`
     );
@@ -835,7 +835,7 @@ async function run(config: CaseConfig) {
     console.log(
       `\nSummary — ${result.name}: ${formatRate(
         result.eventsPerSec
-      )} events/s, ${formatRate(result.blocksPerSec)} blocks/s, ` +
+      )} rows/s, ${formatRate(result.blocksPerSec)} blocks/s, ` +
         `data ${result.correctness}, db ${formatBytes(result.dbSizeBytes)}\n`
     );
     // Machine-readable line consumed by build-tables.ts in CI.

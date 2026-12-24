@@ -86,7 +86,7 @@ console.log("\nChecks:");
 
 check("every row round-trips", parsed.length === rows.length, `${parsed.length} of ${rows.length}`);
 
-// Sorted by events/s, so the parsed order is the rendered order.
+// Sorted by rows/s, so the parsed order is the rendered order.
 const sorted = [...rows].sort((a, b) => b.eventsPerSec - a.eventsPerSec);
 check(
   "cells survive verbatim",
@@ -192,7 +192,7 @@ check(
 // A row whose runs still disagreed after the gate measured it again is flagged
 // in the run's report with how far apart they were, and must still read back as
 // the same tool with the same rate if that report is ever parsed.
-const unstableRow = { ...rows[2], unstable: "4 runs ranged 42.9–269.0 events/s against 269.0 last published; the median is shown" };
+const unstableRow = { ...rows[2], unstable: "4 runs ranged 42.9–269.0 rows/s against 269.0 last published; the median is shown" };
 const withUnstable = buildTable([rows[0], unstableRow]);
 check(
   "an unstable row is flagged and explained under the table",
