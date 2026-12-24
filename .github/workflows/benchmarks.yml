@@ -337,7 +337,7 @@ jobs:
         with:
           lookup-only: true
           path: cases/${{ matrix.case }}/rindexer/target/release/*indexer
-          key: rindexer-bin-${{ matrix.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', matrix.case), format('cases/{0}/rindexer/src/**', matrix.case)) }}
+          key: rindexer-bin-${{ matrix.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', matrix.case), format('cases/{0}/rindexer/rust-toolchain.toml', matrix.case), format('cases/{0}/rindexer/src/**', matrix.case)) }}
 
       - if: steps.binary.outputs.cache-hit != 'true'
         working-directory: cases/${{ matrix.case }}/rindexer

@@ -7,7 +7,7 @@ rust project the data source is baked into the generated
 `src/rindexer_lib/typings/networks.rs` at codegen time, so that file carries
 two documented hand-edits on top of the generated output:
 
-- a HyperSync provider (mirroring exactly what `rindexer codegen` emits for a
+- a HyperSync provider (mirroring what `rindexer codegen` emits for a
   hypersync-enabled network), dispatched by the
   `RINDEXER_HYPERSYNC` variable the benchmark driver sets;
 - a 2,000-block request cap on the RPC provider — the upstream RPC rejects

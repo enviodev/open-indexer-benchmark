@@ -105,7 +105,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: cases/${{ inputs.case }}/rindexer/target/release/*indexer
-          key: rindexer-bin-${{ inputs.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', inputs.case), format('cases/{0}/rindexer/src/**', inputs.case)) }}
+          key: rindexer-bin-${{ inputs.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', inputs.case), format('cases/{0}/rindexer/rust-toolchain.toml', inputs.case), format('cases/{0}/rindexer/src/**', inputs.case)) }}
 
       - name: Prepare services
         # Inputs and matrix values are read from the environment rather than
