@@ -55,7 +55,7 @@ ENVIO_API_TOKEN=your-token SUBSTREAMS_API_KEY=your-key \
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, and an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth.
+Requires Node 24, Docker, and an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth.
 
 ```bash
 ENVIO_API_TOKEN=your-token node cases/uniswap-hourly-snapshots/run.ts envio envio-rpc

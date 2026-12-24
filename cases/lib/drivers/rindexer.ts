@@ -20,22 +20,24 @@ const PG_PORT = port(5440);
 const HEALTH_PORT = port(8082);
 export const RINDEXER_DB_URL = `postgresql://postgres:rindexer@localhost:${PG_PORT}/postgres`;
 
-// The first release with `networks[].hypersync` support. An older CLI ignores
-// the unknown yaml key and quietly serves the run over plain RPC, which would
-// publish an RPC measurement labeled HyperSync — so the hypersync row refuses
-// to run on anything older rather than mislabel a result.
-const HYPERSYNC_MIN_VERSION = [0, 43, 0] as const;
+/**
+ * The CLI release the no-code projects run on. Pinned like every other tool's
+ * version, so a rate can only move when a commit moves it; the rust projects
+ * pin the crate in their Cargo.toml. 0.43.0 is the oldest that will do: an
+ * earlier CLI ignores `networks[].hypersync` and quietly serves the run over
+ * RPC.
+ */
+export const RINDEXER_VERSION = "1.2.2";
 
-function versionAtLeast(version: string, min: readonly number[]): boolean {
-  // Strict parse: an unparseable version or a prerelease of the minimum (e.g.
-  // 0.43.0-rc.1) must not pass a guard that exists to prevent mislabeling.
-  const match = /^v?(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/.exec(version);
-  if (!match) return false;
-  const parts = match.slice(1, 4).map(Number);
-  for (let i = 0; i < min.length; i++) {
-    if (parts[i] !== min[i]) return parts[i] > min[i];
+/** The version of the CLI at `bin`, or null when there is none to ask. */
+async function cliVersion(bin: string): Promise<string | null> {
+  if (!existsSync(bin)) return null;
+  try {
+    const { stdout } = await promisify(execFile)(bin, ["--version"]);
+    return stdout.trim().split(/\s+/).pop()?.replace(/^v/, "") ?? null;
+  } catch {
+    return null; // A broken install is one to replace.
   }
-  return match[4] === undefined;
 }
 
 export const rindexerDriver = (mode: "rpc" | "hypersync"): DriverFactory => ({
@@ -63,13 +65,8 @@ export const rindexerDriver = (mode: "rpc" | "hypersync"): DriverFactory => ({
     RINDEXER_MAX_BLOCK_RANGE: mode === "hypersync" ? "50000" : "1000",
     RINDEXER_FETCH_CONCURRENCY: mode === "hypersync" ? "1" : "10",
   };
-  const bin = resolve(
-    process.env.HOME ?? "~",
-    ".config",
-    ".rindexer",
-    "bin",
-    "rindexer"
-  );
+  const cliDir = resolve(process.env.HOME ?? "~", ".config", ".rindexer");
+  const bin = resolve(cliDir, "bin", "rindexer");
   // A no-code project is driven entirely by rindexer.yaml and run through the
   // CLI. A rust project is a crate of its own: the aggregation lives in handler
   // code, so it is compiled ahead of the timer and the resulting binary is what
@@ -123,38 +120,31 @@ export const rindexerDriver = (mode: "rpc" | "hypersync"): DriverFactory => ({
     async prepare() {
       // A rust project runs its own binary, so the CLI is only needed to drive
       // a no-code one.
-      if (!isRustProject && !existsSync(bin)) {
-        console.log("Installing rindexer CLI...\n");
-        // install.sh resolves "latest" via an unauthenticated GitHub API call
-        // that is occasionally throttled (empty version -> 404 download).
-        // Retry so a transient hiccup doesn't fail the whole benchmark.
+      if (!isRustProject && (await cliVersion(bin)) !== RINDEXER_VERSION) {
+        console.log(`Installing rindexer ${RINDEXER_VERSION}...\n`);
+        // Retried so a transient download failure doesn't fail the benchmark.
         await exec(
           "bash",
           [
             "-c",
-            "for i in 1 2 3; do curl -L https://rindexer.xyz/install.sh | bash && break; " +
-              'echo "rindexer install attempt $i failed; retrying..." >&2; sleep $((i * 5)); done',
+            "set -o pipefail; for i in 1 2 3; do curl -fsSL https://rindexer.xyz/install.sh | " +
+              `bash -s -- --version ${RINDEXER_VERSION} && exit 0; ` +
+              'echo "rindexer install attempt $i failed; retrying..." >&2; sleep $((i * 5)); done; exit 1',
           ],
           dir,
-          env
+          // Without it the installer picks a directory from XDG_CONFIG_HOME.
+          { ...env, RINDEXER_DIR: cliDir }
         );
-      }
-
-      if (mode === "hypersync" && !isRustProject) {
-        const { stdout } = await promisify(execFile)(bin, ["--version"]);
-        const version = stdout.trim().split(/\s+/).pop() ?? "";
-        if (!versionAtLeast(version, HYPERSYNC_MIN_VERSION)) {
-          throw new Error(
-            `rindexer ${version} predates HyperSync support and would silently run ` +
-              `over RPC; update to ${HYPERSYNC_MIN_VERSION.join(".")}+ ` +
-              `(curl -L https://rindexer.xyz/install.sh | bash)`
-          );
+        const installed = await cliVersion(bin);
+        if (installed !== RINDEXER_VERSION) {
+          throw new Error(`expected rindexer ${RINDEXER_VERSION} at ${bin}, found ${installed}`);
         }
       }
 
-      if (isRustProject) {
+      // CI builds the binary once, in a job of its own, and says so.
+      if (isRustProject && !(process.env.RINDEXER_PREBUILT === "1" && existsSync(rustBin))) {
         console.log("Building the rindexer rust project...\n");
-        await exec("cargo", ["build", "--release"], dir, env);
+        await exec("cargo", ["build", "--release", "--locked"], dir, env);
       }
 
       console.log("Starting PostgreSQL via docker compose...");

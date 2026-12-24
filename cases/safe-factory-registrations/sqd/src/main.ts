@@ -34,6 +34,16 @@ const legacyFactories = new Set(FACTORIES_V1_3_0);
 // reason it is not done here: it would measure Postgres rather than the tool.
 const registered = new Set<string>();
 
+/**
+ * Same topic0, two layouts: `proxy` sits in the data payload up to 1.3.0 and in
+ * a topic from 1.4.1 on, so the emitting factory decides which decoder applies.
+ */
+const decodeProxyCreation = (log: Parameters<typeof events.ProxyCreation.decode>[0] & { address: string }) =>
+  (legacyFactories.has(log.address.toLowerCase())
+    ? events.ProxyCreation
+    : events.ProxyCreationIndexed
+  ).decode(log);
+
 processor.run(new TypeormDatabase({ supportHotBlocks: true }), async (ctx) => {
   const safes: Safe[] = [];
   const safeSetups: SafeSetup[] = [];
@@ -52,19 +62,23 @@ processor.run(new TypeormDatabase({ supportHotBlocks: true }), async (ctx) => {
   const addedOwners: AddedOwner[] = [];
   const removedOwners: RemovedOwner[] = [];
 
+  // Register the batch's proxies before looking at any child event. A proxy
+  // emits SafeSetup one log index below the ProxyCreation that announces it, so
+  // walking the logs once would drop it. The whole batch is already in memory,
+  // which is what makes the extra pass free of any further request.
+  for (let block of ctx.blocks) {
+    for (let log of block.logs) {
+      if (log.topics[0] !== events.ProxyCreation.topic) continue;
+      registered.add(decodeProxyCreation(log).proxy.toLowerCase());
+    }
+  }
+
   for (let block of ctx.blocks) {
     const timestamp = Math.floor(block.header.timestamp / 1000);
 
     for (let log of block.logs) {
       if (log.topics[0] === events.ProxyCreation.topic) {
-        // Same topic0, two layouts: `proxy` sits in the data payload up to
-        // 1.3.0 and in a topic from 1.4.1 on, so the emitting factory decides
-        // which decoder applies.
-        const decoder = legacyFactories.has(log.address.toLowerCase())
-          ? events.ProxyCreation
-          : events.ProxyCreationIndexed;
-        const { proxy, singleton } = decoder.decode(log);
-        registered.add(proxy.toLowerCase());
+        const { proxy, singleton } = decodeProxyCreation(log);
         safes.push(
           new Safe({
             id: `${block.header.height}-${log.logIndex}`,
@@ -78,11 +92,7 @@ processor.run(new TypeormDatabase({ supportHotBlocks: true }), async (ctx) => {
 
       // Every child event is subscribed to by topic chain-wide — there is no
       // address list to give the processor — so logs from proxies these
-      // factories did not create are dropped here. SafeSetup is the one that
-      // never survives: a proxy emits it one log index *below* the
-      // ProxyCreation that announces it, so at this point the set does not yet
-      // contain the emitter. That is the honest outcome of discovering children
-      // in event order, and what this case is measuring.
+      // factories did not create are dropped here.
       if (!registered.has(log.address.toLowerCase())) continue;
 
       // Eight of these events made an argument `indexed` in Safe 1.4.x without

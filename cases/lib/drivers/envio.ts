@@ -53,19 +53,14 @@ export const ENVIO_DB_URL = `postgresql://postgres:testing@localhost:${PG_PORT}/
  * Subgraph write the same `envio_chains` row, on the same throttle, so they
  * share this rather than each inventing a way to lose the race.
  *
- * The progress row is the better reading — it advances through ranges that
- * produced no events — but it is written on a throttle, and a batch's entity
- * rows land before it. On a short run that gap is the whole measurement: a
- * range indexed in sixteen seconds has been seen to finish, commit all 19,125
- * rows, and exit with the progress row still reading zero. So the event tables
- * are counted too, and the higher of the two counts wins. Both are committed
- * work either way.
+ * The block position comes from the progress row, which advances through ranges
+ * that produced no events. The events are counted in the entity tables, as for
+ * every other tool: the row's `events_processed` counts handler calls, which on
+ * a case with a block handler is one per block on top of the events.
  *
  * Both readings only ever move forwards, so a later one that comes back lower
  * is the read racing the writer rather than work being undone — and the final
- * reading is the one that decides the rate. Without a high-water mark a run
- * could publish a real events/s beside a blocks/s of zero, since the event
- * count has a second source to fall back on and the block position does not.
+ * reading is the one that decides the rate, so the furthest seen is kept.
  */
 export function createEnvioSnapshot(
   config: CaseConfig,
@@ -73,28 +68,23 @@ export function createEnvioSnapshot(
 ): () => Promise<Snapshot> {
   // Furthest this phase has been seen to get. A driver is built per phase, so
   // this starts empty for each one and never carries a previous phase's work.
-  let highWater: Snapshot = { events: 0, blocks: 0, rows: 0 };
+  let highWater: Snapshot = { events: 0, blocks: 0, positionLeadsRows: true };
 
   return async () => {
-    const [row, rows] = await Promise.all([
+    const [block, rows] = await Promise.all([
       psql(
         ENVIO_DB_URL,
-        "SELECT events_processed, progress_block FROM public.envio_chains LIMIT 1"
+        "SELECT progress_block FROM public.envio_chains LIMIT 1"
       ),
-      readEvents().catch(() => ({ events: 0 })),
+      readEvents(),
     ]);
-    const [eventsStr, blockStr] = row.split("|");
     highWater = {
-      events: Math.max(highWater.events, parseInt(eventsStr, 10) || 0, rows.events),
+      events: Math.max(highWater.events, rows.events),
       blocks: Math.max(
         highWater.blocks,
-        blocksIndexed(config, parseInt(blockStr, 10) || 0)
+        blocksIndexed(config, parseInt(block, 10) || 0)
       ),
-      // Reported apart from `events`, which is the higher of the progress row
-      // and this count: `events_processed` reaches the end of the range before
-      // the last batch is committed, and a phase that stopped there would be
-      // verified against a table still being written to.
-      rows: Math.max(highWater.rows ?? 0, rows.events),
+      positionLeadsRows: true,
     };
     return highWater;
   };

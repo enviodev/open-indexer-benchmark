@@ -61,6 +61,7 @@ jobs:
       windows: ${{ steps.set-matrix.outputs.windows }}
       gate: ${{ steps.set-matrix.outputs.gate }}
       touched: ${{ steps.set-matrix.outputs.touched }}
+      rust_cases: ${{ steps.set-matrix.outputs.rust_cases }}
     steps:
       # Needed on every event: the step below runs scripts/case-indexers.ts to
       # work out which tools each scenario implements, whether or not the run
@@ -219,6 +220,15 @@ jobs:
           done
           echo "Scenario slots: $SLOTS"
           echo "slots=$SLOTS" >> "$GITHUB_OUTPUT"
+
+          # The scenarios whose rindexer project is a rust crate to compile.
+          RUST_CASES='[]'
+          for CASE_N in $(echo "$SLOTS" | jq -r '.[] | select(any(.indexers[]; startswith("rindexer"))) | .case'); do
+            [ -f "cases/$CASE_N/rindexer/Cargo.toml" ] || continue
+            RUST_CASES=$(jq -cn --argjson a "$RUST_CASES" --arg c "$CASE_N" '$a + [$c]')
+          done
+          echo "rust_cases=$RUST_CASES" >> "$GITHUB_OUTPUT"
+
           # Whether there is anything to run at all.
           echo "case1=$(echo "$SLOTS" | jq -r '.[0].case')" >> "$GITHUB_OUTPUT"
 
@@ -295,6 +305,43 @@ jobs:
   # The harness's own tests — the scope filter, the tables and the median and
   # gate below — run in checks.yml. On a pull request the setup job also runs
   # the scope filter's test before trusting its decision.
+
+  # Compiles the rust rindexer projects while the scenarios before them run, so
+  # a cold build does not hold the round up. Nothing waits for it: a benchmark
+  # job that finds no binary in the cache builds its own. Only the binary is
+  # cached. The target directory is 2 GB a scenario, and at that size it was
+  # usually evicted between one main run and the next.
+  #
+  # On a fixed image, because a binary runs on a newer one than it was built on
+  # but not always on an older.
+  build-rindexer:
+    name: Build rindexer / ${{ matrix.case }}
+    needs: setup
+    if: needs.setup.outputs.rust_cases != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(needs.setup.outputs.rust_cases) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The key and path have to match the restore in benchmark-case.yml.
+      - uses: actions/cache@v4
+        id: binary
+        with:
+          lookup-only: true
+          path: cases/${{ matrix.case }}/rindexer/target/release/*indexer
+          key: rindexer-bin-${{ matrix.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', matrix.case), format('cases/{0}/rindexer/src/**', matrix.case)) }}
+
+      - if: steps.binary.outputs.cache-hit != 'true'
+        working-directory: cases/${{ matrix.case }}/rindexer
+        run: cargo build --release --locked
 
   # Each round is one pass over every scenario, scenario after scenario (see
   # benchmark-round.yml). Rounds run one after another rather than side by

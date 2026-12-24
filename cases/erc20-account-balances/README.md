@@ -48,7 +48,7 @@ ENVIO_API_TOKEN=your-token SUBSTREAMS_API_KEY=your-key \
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, a Rust toolchain (for the rindexer implementation), an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth, and an [SQD](https://portal.sqd.dev) API key (`SQD_API_KEY`) for the Squid SDK run that reads from SQD Network.
+Requires Node 24, Docker, an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth, and an [SQD](https://portal.sqd.dev) API key (`SQD_API_KEY`) for the Squid SDK run that reads from SQD Network.
 
 ```bash
 ENVIO_API_TOKEN=your-token node cases/erc20-account-balances/run.ts
@@ -96,13 +96,7 @@ Runs natively via `ponder start` — the production command, which builds once a
 
 ### Rindexer
 
-A `rust` project rather than the `no-code` setup the other case uses, because `no-code` could not compute the balances correctly. A running balance is a read-modify-write, but `no-code` can only describe table operations declaratively in `rindexer.yaml`, so the case had to become a sequence of independent upserts — and the debit was intermittently lost, leaving 465 of 1,747 accounts absent and 672 holding the wrong balance. Reordering the operations and splitting them across event entries changed which addresses broke, but never fixed it.
-
-The `rust` project type hands the handler a database connection, so the aggregation is ordinary code: each batch is summed in memory into one signed delta per address, then applied as a single upsert whose arithmetic runs in SQL (`balance = account.balance + EXCLUDED.balance`). There is no second write to lose, so a self-transfer netting to zero and a sender-only address ending up negative hold by construction. Allowances collapse to the last value per `(owner, spender)` pair first, since Postgres rejects an `ON CONFLICT` that touches the same row twice.
-
-Event tables and their inserts are exactly what `rindexer codegen` produces. Only the aggregation in `src/rindexer_lib/indexers/erc_20indexer/rocket_token_reth.rs` is hand-written — the file rindexer intends you to edit — and codegen's per-batch progress logging is removed, since it sits on the hot path and no other implementation here logs progress.
-
-The crate is built with `cargo build --release` before the timer begins, and Postgres runs in a separate container started beforehand. Two things follow: the `rindexer` crate is pinned to a git tag rather than tracking `master`, so runs are reproducible, and the binary is built from source rather than being the released CLI. `rindexer new rust` also does not scaffold a rustls crypto provider while the dependency graph enables two, so `main` installs one explicitly — without it the binary panics on its first HTTPS request.
+A `no-code` project: `rindexer.yaml` declares the aggregation as table operations, which credit the recipient, debit the sender and set the allowance. See the [project README](./rindexer/README.md). The `rindexer-hypersync` row runs the same project with HyperSync as its log source.
 
 ### Squid SDK
 

@@ -45,6 +45,7 @@ import {
 } from "./drivers/index.ts";
 import { fetchChainHeight } from "./hypersync.ts";
 import { psql, sleep } from "./process.ts";
+import { hasReachedTarget, storageScale } from "./progress.ts";
 import { type BenchmarkResult, toTableRow, unsupportedResult } from "./result.ts";
 import { startRpcMock, type RpcMock } from "./rpc-mock.ts";
 import { buildTable, formatBytes, formatRate } from "./table.ts";
@@ -133,8 +134,6 @@ async function cleanup() {
 interface PhaseOutcome {
   blocks: number;
   events: number;
-  /** Rows committed, where the driver reports them apart from `events`. */
-  rows?: number;
   elapsedS: number;
   /** Reached the end block (or the expected event count) before running out of time. */
   completed: boolean;
@@ -165,21 +164,18 @@ async function runPhase(
 
   let last: Snapshot = { blocks: 0, events: 0 };
 
-  /**
-   * Whether a reading means the phase is done. A driver that reports rows
-   * apart from events has told us its progress counter can run ahead of what
-   * is committed, so the range is only finished once the rows are there too —
-   * otherwise the phase ends while the last batch is still being written and
-   * verification reads a table that is still filling.
-   */
-  const reachedTarget = (s: Snapshot) =>
-    (s.blocks >= targetBlocks || s.events >= targetEvents) &&
-    // The throughput window has no event target, so there is no row count to
-    // hold it to; requiring one would mean a window that reached its end block
-    // never counted as finished, and every sample from it was discarded.
-    (targetEvents === Number.POSITIVE_INFINITY ||
-      s.rows === undefined ||
-      s.rows >= targetEvents);
+  // When the row count last moved, for a position that arrives ahead of it.
+  let rowsMovedAt = startedAt;
+  const record = (next: Snapshot) => {
+    if (next.events !== last.events) rowsMovedAt = performance.now();
+    last = next;
+  };
+  const reachedTarget = () =>
+    hasReachedTarget(
+      last,
+      { blocks: targetBlocks, events: targetEvents },
+      performance.now() - rowsMovedAt
+    );
 
   // Progress is read as an absolute position, so anything left over from a
   // previous phase would be counted as work done in this one. Every driver is
@@ -203,13 +199,13 @@ async function runPhase(
     // Exiting is a reason to stop waiting, not evidence of success: an indexer
     // that crashed on startup exits too. Completion is decided below, from the
     // progress actually recorded.
-    if (reachedTarget(last) || driver.exited()) {
+    if (reachedTarget() || driver.exited()) {
       break;
     }
     const remaining = Math.max(0, targetBlocks - last.blocks) / targetBlocks;
     await sleep(remaining < 0.05 ? 200 : 1_000);
     try {
-      last = (await driver.snapshot()) ?? last;
+      record((await driver.snapshot()) ?? last);
     } catch {
       // Not queryable yet, or briefly unavailable — keep the previous reading.
     }
@@ -237,16 +233,15 @@ async function runPhase(
     } catch {
       break;
     }
-    const moved =
-      next.events > last.events ||
-      next.blocks > last.blocks ||
-      (next.rows ?? 0) > (last.rows ?? 0);
-    last = next;
+    const moved = next.events > last.events || next.blocks > last.blocks;
+    record(next);
     if (!moved) break;
   }
 
   // Take the final reading and stamp the elapsed time from the same moment, so
-  // the reported rate is internally consistent.
+  // the reported rate is internally consistent. That moment is when the query
+  // starts, because the rows it counts are the ones committed by then; counting
+  // ten million of them is not part of the indexer's time.
   //
   // Retried, unlike the readings during the run. A failure mid-run costs one
   // sample of many; a failure here is the whole measurement, and it decides
@@ -254,9 +249,13 @@ async function runPhase(
   // spawns a psql process, and a run that ended with thousands of sockets open
   // has been seen to fail that spawn once and publish a finished range as
   // "indexed nothing".
+  let readAt = performance.now();
   for (let attempt = 1; attempt <= 3; attempt++) {
+    const askedAt = performance.now();
     try {
-      last = (await driver.snapshot()) ?? last;
+      const final = await driver.snapshot();
+      if (final) record(final);
+      readAt = askedAt;
       break;
     } catch (err) {
       if (attempt === 3) {
@@ -270,13 +269,12 @@ async function runPhase(
       await sleep(500);
     }
   }
-  const elapsedS = (performance.now() - startedAt) / 1_000;
-  const completed = reachedTarget(last);
+  const elapsedS = (readAt - startedAt) / 1_000;
+  const completed = reachedTarget();
 
   return {
     blocks: last.blocks,
     events: last.events,
-    rows: last.rows,
     elapsedS,
     completed,
   };
@@ -296,16 +294,11 @@ async function runPhase(
  * case, and nothing is extrapolated from it.
  */
 function coverageOf(run: PhaseOutcome, expected: Expected) {
-  // Rows where a driver reports them: a run that timed out can have a progress
-  // counter ahead of what was committed, and both the share this reports and
-  // the database size scaled from it are about the rows that are actually
-  // there to verify.
-  const indexed = run.rows ?? run.events;
   const indexedShare =
-    expected.totalEvents > 0 ? Math.min(1, indexed / expected.totalEvents) : 0;
+    expected.totalEvents > 0 ? Math.min(1, run.events / expected.totalEvents) : 0;
   return {
     indexedShare,
-    indexedNothing: run.blocks <= 0 && indexed <= 0,
+    indexedNothing: run.blocks <= 0 && run.events <= 0,
   };
 }
 
@@ -465,6 +458,15 @@ async function benchmarkIndexer(
       : `\nStopped after ${rangeRun.elapsedS.toFixed(0)}s short of the end block ` +
           `— verifying what was indexed...`
   );
+  // The rate a window reports has no ground truth of its own to check against,
+  // so a driver that counts more than the case's events has to show up here.
+  if (rangeRun.events > expected.totalEvents) {
+    console.log(
+      `::warning::${config.name} / ${name}: counted ` +
+        `${rangeRun.events.toLocaleString("en-US")} events in a range that holds ` +
+        `${expected.totalEvents.toLocaleString("en-US")}, so its events/s is overstated.`
+    );
+  }
   let verification: Verification = await verify(
     phaseA.store?.sql ?? ((query) => psql(phaseA.dbUrl, query)),
     config.entities,
@@ -493,7 +495,7 @@ async function benchmarkIndexer(
   }
 
   if (!rangeRun.completed) {
-    const { indexedShare, indexedNothing } = coverageOf(rangeRun, expected);
+    const { indexedShare } = coverageOf(rangeRun, expected);
     // The rows that are there were still checked, so a partial run reports a
     // real verdict on real data — but it is a verdict on a fraction of the
     // range, and that fraction is the only thing worth publishing about it.
@@ -508,9 +510,8 @@ async function benchmarkIndexer(
     // Storage is scaled to what the full range would hold, from the share of
     // the events the run recorded, and flagged as the estimate it is. The
     // entities here are insert-only or one row per key, so the tables grow with
-    // the events written; an indexer that indexed nothing gives nothing to
-    // scale, and keeps a blank cell rather than an extrapolation from zero.
-    const scale = indexedNothing || indexedShare <= 0 ? null : 1 / indexedShare;
+    // the events written.
+    const scale = storageScale(indexedShare);
     verification = {
       ...verification,
       status: "unknown",

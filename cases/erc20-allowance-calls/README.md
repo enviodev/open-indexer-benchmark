@@ -148,7 +148,7 @@ different question.
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, a Rust toolchain (for the rindexer implementation),
+Requires Node 24, Docker, a Rust toolchain (for the rindexer implementation),
 an [Envio](https://envio.dev) API token for the log data and ground truth, and
 an [SQD](https://portal.sqd.dev) API key (`SQD_API_KEY`) for the Squid SDK's
 SQD Network run.

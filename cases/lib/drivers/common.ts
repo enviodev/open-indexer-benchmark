@@ -50,19 +50,19 @@ export const BENCHMARK_PORT = port(19_876);
 export interface Snapshot {
   /** Blocks indexed past the case's start block. */
   blocks: number;
+  /**
+   * Rows committed to the case's event tables, never a counter the indexer
+   * keeps: tools disagree on what such a counter includes (HyperIndex counts
+   * every handler call, block handlers and discarded instructions too), and
+   * the rate is only comparable when every tool is counted the same way.
+   */
   events: number;
   /**
-   * Rows committed to the scenario's own tables, where the driver can tell
-   * that apart from `events`.
-   *
-   * For most drivers the two are the same reading — `events` is a count of
-   * those rows. A driver that reads a progress counter the indexer maintains
-   * has to report both, because that counter says how much work was done and
-   * not how much of it is durable: it can reach the end of the range while the
-   * last batch of rows is still being written, and the run would then be
-   * verified against a table that is still filling.
+   * Set when `blocks` is a position the indexer records itself, which can
+   * reach the end of the range before the last batch of rows is committed. The
+   * range then only counts as finished once every expected row is there too.
    */
-  rows?: number;
+  positionLeadsRows?: boolean;
 }
 
 /** A database a driver's entities can be read from, and how to talk to it. */

@@ -61,21 +61,15 @@ const START_BLOCK = 24_600_000;
 // stays correct while its contract set grows: these 30,000 blocks register
 // 82,268 children, at 2.7 per block.
 //
-// It used to be twice as long, back when the verification run was capped at ten
-// minutes. At five, the two slowest tools that were finishing the range —
-// Ponder at 462s, the Squid SDK on RPC at 403s — would stop about two thirds
-// through and report a partial row instead of a verified one; halving it puts
-// them near 200s. What that costs is depth, and the second half is where the
-// depth was: the 30,000 blocks after this one register another 117,709
-// children and hold most of the range's SafeSetups.
+// Its length is set by the five-minute cap: Ponder and the Squid SDK on RPC take
+// 140-260s to finish it, and twice the range would leave both with a partial row
+// instead of a verified one.
 //
-// Only the verification run stops here. The throughput window used to as well,
-// and the fastest tools were through it in five seconds, where the launch and
-// the once-a-second progress reading are a large share of what is timed. It now
-// runs towards the chain head like the other EVM cases. Deployments thin out
-// past block 24,700,000, but the work does not dry up: the children already
-// registered keep emitting, at 0.9 events per block to block 26,600,000, for a
-// contract set that passes 450,000 on the way.
+// The throughput window is not held to it. The fastest tools are through these
+// blocks in five seconds, too short to time, so the window runs towards the
+// chain head like the other EVM cases. Deployments thin out past block
+// 24,700,000 but the work does not: the children already registered keep
+// emitting, at 0.9 events per block up to block 26,600,000.
 const VERIFY_END_BLOCK = 24_630_000;
 
 // ── The Safe ABI, as it is actually deployed ────────────────────────────
@@ -381,7 +375,7 @@ export const caseConfig: EvmCaseConfig = {
     // Re-checking it here would have to be done in event order, which is the
     // one thing the ground truth must not do: a proxy emits its SafeSetup one
     // log index *below* the ProxyCreation announcing it, so an event-order
-    // check would drop the 256 rows the case exists to make visible.
+    // check would drop the SafeSetup rows the case exists to make visible.
 
     /** Every child event opens with the proxy that emitted it. */
     const safe = (log: DecodedLog) => encodeAddress(log.address);

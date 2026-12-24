@@ -30,6 +30,35 @@ const EVERYTHING = inEvery(INDEXERS);
 
 let failures = 0;
 
+// The rust rindexer binary is saved by one workflow and restored by another.
+// If the two drift apart nothing fails: every scenario quietly spends ten
+// minutes compiling its own again.
+{
+  const cacheOf = (file: string) => {
+    const text = readFileSync(resolve(ROOT, ".github", "workflows", file), "utf8");
+    const key = text.match(/key: (rindexer-bin-.*)/)?.[1];
+    const path = text.match(/path: (.*\/target\/release\/.*)/)?.[1];
+    return `${path} ${key}`.replaceAll("matrix.case", "inputs.case");
+  };
+  const saved = cacheOf("benchmarks.yml");
+  const restored = cacheOf("benchmark-case.yml");
+  if (saved !== restored || saved.includes("undefined")) {
+    console.error(`FAIL rindexer cache: saved as ${saved}, restored as ${restored}`);
+    failures++;
+  } else {
+    console.log("ok   the rindexer binary is restored under the key it is saved under");
+  }
+  for (const c of CASES) {
+    const manifest = resolve(ROOT, "cases", c, "rindexer", "Cargo.toml");
+    if (!existsSync(manifest)) continue;
+    const crate = readFileSync(manifest, "utf8").match(/^name\s*=\s*"([^"]+)"/m)?.[1];
+    if (!crate?.endsWith("indexer")) {
+      console.error(`FAIL ${c}: the cached path */release/*indexer does not match "${crate}"`);
+      failures++;
+    }
+  }
+}
+
 // The workflow spells its default indexer list out in shell, because the matrix
 // is built before any of this code runs. That makes it the one copy the drivers
 // registry cannot reach — and an indexer missing from it is not selected away,

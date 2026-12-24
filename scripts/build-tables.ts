@@ -71,11 +71,6 @@ const annotate = gate !== "recheck";
 const recheck: { case: string; indexers: string[] }[] = [];
 
 /**
- * Scenario names live in each case's config so the README, the job summary and
- * the PR comment cannot drift apart. Falling back to the slug keeps a new case
- * publishing results even before it has a config to import.
- */
-/**
  * Rows a scenario publishes but never runs here: a tool it keeps local-only is
  * measured by hand and committed, so its row is carried forward on every run
  * by design. Warning about those would cry wolf on every push.
@@ -115,6 +110,11 @@ async function notRunReasons(
   }
 }
 
+/**
+ * Scenario names live in each case's config so the README, the job summary and
+ * the PR comment cannot drift apart. Falling back to the slug keeps a new case
+ * publishing results even before it has a config to import.
+ */
 async function caseTitle(name: string): Promise<string> {
   try {
     const mod = await import(resolve(ROOT, "cases", name, "case.config.ts"));
