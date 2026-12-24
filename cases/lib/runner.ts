@@ -430,6 +430,9 @@ async function benchmarkIndexer(
   // stopping short.
   const rangeTargetBlocks =
     (expected.lastEventBlock ?? config.verifyEndBlock) - config.startBlock;
+  // What a rate is computed over: see `countsBlockHandlers`.
+  const rowsWritten = (events: number, blocks: number) =>
+    config.countsBlockHandlers ? events + blocks : events;
 
   // ── Phase A: bounded verification run ──
   const phaseA = factory({ config, rpcUrl, endBlock: config.verifyEndBlock });
@@ -533,7 +536,7 @@ async function benchmarkIndexer(
     );
     return buildResult(key, verification, {
       blocks,
-      events,
+      events: rowsWritten(events, blocks),
       seconds,
       throughputSource: "range",
       rangeSeconds: rangeRun.completed ? rangeRun.elapsedS : null,
@@ -633,7 +636,8 @@ async function benchmarkIndexer(
 
     const seconds = windowRun.elapsedS;
     const run = {
-      eventsPerSec: seconds > 0 ? windowRun.events / seconds : 0,
+      eventsPerSec:
+        seconds > 0 ? rowsWritten(windowRun.events, windowRun.blocks) / seconds : 0,
       blocksPerSec: seconds > 0 ? windowRun.blocks / seconds : 0,
       seconds,
     };
@@ -655,7 +659,7 @@ async function benchmarkIndexer(
     return buildResult(key, verification, {
       name,
       blocks: rangeBlocks,
-      events: expected.totalEvents,
+      events: rowsWritten(expected.totalEvents, rangeBlocks),
       seconds: rangeRun.elapsedS,
       throughputSource: "range",
       rangeSeconds: rangeRun.elapsedS,

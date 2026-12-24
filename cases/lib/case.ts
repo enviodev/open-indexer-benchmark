@@ -90,6 +90,13 @@ interface CommonCaseConfig {
    * `tableCandidates`, so this stays one list rather than one per indexer.
    */
   eventEntities: string[];
+  /**
+   * Set when the case makes an indexer act on every block, not just on events.
+   * Every block a tool gets through then counts as a row in its rows/s, next to
+   * the events it stored. Blocks are counted from its position in the chain,
+   * because their writes overwrite each other and leave no rows to count.
+   */
+  countsBlockHandlers?: boolean;
 }
 
 /** A case reading an EVM chain, whose ground truth is built from logs. */

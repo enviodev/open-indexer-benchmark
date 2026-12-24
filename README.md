@@ -219,7 +219,7 @@ What happens when you do not know the contracts up front? The indexer watches th
 
 ### Time-Based Snapshots
 
-Some data is read at a fixed time rather than when something happens. The indexer keeps an hourly price snapshot of the Uniswap V3 USDC/WETH 0.3% pool, including the hours nobody traded, so it has to act on every block, not just the pool's events, and blocks/s is the column to watch.
+Some data is read at a fixed time rather than when something happens. The indexer keeps an hourly price snapshot of the Uniswap V3 USDC/WETH 0.3% pool, including the hours nobody traded, so it has to act on every block, not just the pool's events, and each block it handles counts as a row.
 
 <!-- BENCHMARK:uniswap-hourly-snapshots:START -->
 | tool | source | events/s | blocks/s | vs best | data | storage |
