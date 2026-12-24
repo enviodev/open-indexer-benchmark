@@ -43,8 +43,9 @@ interface CommonCaseConfig {
    * towards the chain head as anything could get — would measure the wrong
    * thing. Pin it where a case's events are concentrated, so the window
    * measures work rather than the cost of scanning past empty blocks. The
-   * fastest indexer may then reach it before the window closes, which is fine:
-   * its rate is computed over the time it took.
+   * fastest indexer may then reach it before the window closes, and its rate is
+   * computed over the time it took — but leave it at least 30 seconds of work,
+   * or startup and polling distort the rate (the runner warns below that).
    */
   throughputEndBlock?: number;
   /**

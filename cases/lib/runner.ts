@@ -85,6 +85,15 @@ const DEFAULT_THROUGHPUT_RUNS = 2;
 const DEFAULT_WINDOW_S = 100;
 
 /**
+ * The shortest throughput window worth publishing a rate from. Launch, the
+ * once-a-second progress reading and the settling check cost about the same
+ * whatever the window's length, so on a five-second run they are a large part
+ * of what is timed. An indexer that reaches the end block sooner than this
+ * needs the case's window moved further out, and the run says so.
+ */
+const MIN_WINDOW_S = 30;
+
+/**
  * How long to wait for progress to stop moving before a phase that reached its
  * target is called finished, and how many times to look. Long enough to cover a
  * batch commit that lands out of order, short enough that a finished run pays
@@ -627,6 +636,14 @@ async function benchmarkIndexer(
           1
         )}s — rate computed over that time.`
       );
+      if (windowRun.elapsedS < MIN_WINDOW_S) {
+        // `::warning::` is what GitHub turns into an annotation on the run.
+        console.log(
+          `::warning::${config.name} / ${name}: the throughput window reached its end ` +
+            `block in ${windowRun.elapsedS.toFixed(1)}s, under the ${MIN_WINDOW_S}s a rate ` +
+            `needs to be reliable. Move the case's throughputEndBlock further out.`
+        );
+      }
     }
 
     const seconds = windowRun.elapsedS;

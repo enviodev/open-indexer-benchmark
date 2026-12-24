@@ -1,6 +1,6 @@
 # Factory Contract Registration
 
-Index the canonical Safe proxy factories on Ethereum Mainnet from block 24,600,000 to 24,630,000 and every proxy they create. Both phases run that one range, by the end of which the registered contract set is 82,268 deep.
+Index the canonical Safe proxy factories on Ethereum Mainnet from block 24,600,000 to 24,630,000 and every proxy they create, by the end of which the registered contract set is 82,268 deep. The throughput window starts at the same block and carries on towards the chain head.
 
 The other cases fix the contract set in configuration. This one does not: nothing is known about the children at build time, and the set grows throughout the run. What is measured is the cost of that growth — how an indexer's per-contract bookkeeping, address matching and log filtering hold up as the set gets large.
 
@@ -108,18 +108,18 @@ Requires Node 23.6+, Docker, an [Envio](https://envio.dev) API token for the RPC
 ENVIO_API_TOKEN=your-token SQD_API_KEY=your-key node cases/safe-factory-registrations/run.ts
 ```
 
-Each indexer indexes the range to completion — its database is then checked against `expected.json` and measured — before re-running the same range for the throughput window. Indexers too slow to finish it within that window skip the re-run and report their rate from the verification run.
+Each indexer indexes the range to completion — its database is then checked against `expected.json` and measured — before starting again from the same block for the throughput window. Indexers too slow to finish the range within that window skip the second run and report their rate from the verification run.
 
 The verification run is capped at five minutes, as in every scenario. The range is thirty thousand blocks, eighty-five thousand events and eighty thousand contract registrations, and this is the case most likely to hit that cap — an indexer that does is stopped there and verified on what it managed, so its row carries the rate it achieved, a `~` storage figure scaled from the share of the range it covered, and a note naming the share of the data it is missing.
 
 The range is sized against that cap. It was 60,000 blocks while the cap was ten minutes; at five, the two slowest tools that were finishing it — Ponder at 462s and the Squid SDK on RPC at 403s — would have been cut off around two thirds of the way through and lost their verification. Thirty thousand blocks puts them near 200s, with room for a noisy runner.
 
-Unlike the other cases, the throughput window stops at a fixed block rather than at the chain head. Both phases then walk the same range and the same contract-set growth, and the alternative is worse in both directions: Safe's deployment traffic comes in bursts, so a head-bound window would run past the burst into blocks holding a fifth of an event each and end up measuring how fast an indexer skips. The fastest indexers reach the end block before the window closes, and their rate is computed over the time it took.
+The throughput window runs towards the chain head, as in the other EVM scenarios. It used to stop where the verification range does, which the fastest indexers reached in about five seconds: short enough for process startup and the once-a-second progress reading to distort the rate. Safe's deployment traffic comes in bursts, and the largest one ends around block 24,700,000, but the blocks after it are not empty. The proxies already registered keep emitting, so an indexer that gets that far is following a set of several hundred thousand contracts at about 0.9 events per block. Slower indexers spend their whole window inside the burst, where the work is mostly registration, so their rates and the fastest ones' are not taken over the same mix.
 
-The throughput window defaults to 60 seconds. Pass a custom duration (in seconds) with `--duration`:
+The throughput window defaults to 100 seconds. Pass a custom duration (in seconds) with `--duration`:
 
 ```bash
-ENVIO_API_TOKEN=your-token node cases/safe-factory-registrations/run.ts --duration=60
+ENVIO_API_TOKEN=your-token node cases/safe-factory-registrations/run.ts --duration=100
 ```
 
 Run a specific indexer:

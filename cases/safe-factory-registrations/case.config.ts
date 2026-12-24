@@ -57,9 +57,9 @@ const singletonOf = (log: DecodedLog) =>
 
 const START_BLOCK = 24_600_000;
 
-// Both phases run this one range. What it has to be deep enough to show is
-// that an indexer stays correct while its contract set grows: these 30,000
-// blocks register 82,268 children, at 2.7 per block.
+// What the verification range has to be deep enough to show is that an indexer
+// stays correct while its contract set grows: these 30,000 blocks register
+// 82,268 children, at 2.7 per block.
 //
 // It used to be twice as long, back when the verification run was capped at ten
 // minutes. At five, the two slowest tools that were finishing the range —
@@ -69,12 +69,14 @@ const START_BLOCK = 24_600_000;
 // depth was: the 30,000 blocks after this one register another 117,709
 // children and hold most of the range's SafeSetups.
 //
-// It also stops here rather than at the chain head, unlike the other cases,
-// so that both phases walk the same range and the same growth. Safe's
-// deployment traffic comes in bursts, and past the burst are blocks holding a
-// fifth of an event each, which measure how fast an indexer skips rather than
-// how it copes with a contract set growing underneath it.
-const END_BLOCK = 24_630_000;
+// Only the verification run stops here. The throughput window used to as well,
+// and the fastest tools were through it in five seconds, where the launch and
+// the once-a-second progress reading are a large share of what is timed. It now
+// runs towards the chain head like the other EVM cases. Deployments thin out
+// past block 24,700,000, but the work does not dry up: the children already
+// registered keep emitting, at 0.9 events per block to block 26,600,000, for a
+// contract set that passes 450,000 on the way.
+const VERIFY_END_BLOCK = 24_630_000;
 
 // ── The Safe ABI, as it is actually deployed ────────────────────────────
 //
@@ -231,8 +233,7 @@ export const caseConfig: EvmCaseConfig = {
   dir: dirname(fileURLToPath(import.meta.url)),
   contract: FACTORIES,
   startBlock: START_BLOCK,
-  verifyEndBlock: END_BLOCK,
-  throughputEndBlock: END_BLOCK,
+  verifyEndBlock: VERIFY_END_BLOCK,
   topics: [PROXY_CREATION_TOPIC],
 
   // Substreams reads through StreamingFast, which bills by the request and
