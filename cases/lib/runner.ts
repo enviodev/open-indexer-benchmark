@@ -45,7 +45,7 @@ import {
 } from "./drivers/index.ts";
 import { fetchChainHeight } from "./hypersync.ts";
 import { psql, sleep } from "./process.ts";
-import { hasReachedTarget, storageScale } from "./progress.ts";
+import { PhaseProgress, storageScale } from "./progress.ts";
 import { type BenchmarkResult, toTableRow, unsupportedResult } from "./result.ts";
 import { startRpcMock, type RpcMock } from "./rpc-mock.ts";
 import { buildTable, formatBytes, formatRate } from "./table.ts";
@@ -162,20 +162,8 @@ async function runPhase(
   const startedAt = performance.now();
   const deadline = startedAt + maxSeconds * 1_000;
 
-  let last: Snapshot = { blocks: 0, events: 0 };
-
-  // When the row count last moved, for a position that arrives ahead of it.
-  let rowsMovedAt = startedAt;
-  const record = (next: Snapshot) => {
-    if (next.events !== last.events) rowsMovedAt = performance.now();
-    last = next;
-  };
-  const reachedTarget = () =>
-    hasReachedTarget(
-      last,
-      { blocks: targetBlocks, events: targetEvents },
-      performance.now() - rowsMovedAt
-    );
+  const progress = new PhaseProgress({ blocks: targetBlocks, events: targetEvents }, startedAt);
+  const reachedTarget = () => progress.finished(performance.now(), driver.exited());
 
   // Progress is read as an absolute position, so anything left over from a
   // previous phase would be counted as work done in this one. Every driver is
@@ -202,10 +190,11 @@ async function runPhase(
     if (reachedTarget() || driver.exited()) {
       break;
     }
-    const remaining = Math.max(0, targetBlocks - last.blocks) / targetBlocks;
+    const remaining = Math.max(0, targetBlocks - progress.last.blocks) / targetBlocks;
     await sleep(remaining < 0.05 ? 200 : 1_000);
     try {
-      record((await driver.snapshot()) ?? last);
+      const next = await driver.snapshot();
+      if (next) progress.record(next, performance.now());
     } catch {
       // Not queryable yet, or briefly unavailable — keep the previous reading.
     }
@@ -229,12 +218,12 @@ async function runPhase(
     await sleep(SETTLE_MS);
     let next: Snapshot;
     try {
-      next = (await driver.snapshot()) ?? last;
+      next = (await driver.snapshot()) ?? progress.last;
     } catch {
       break;
     }
-    const moved = next.events > last.events || next.blocks > last.blocks;
-    record(next);
+    const moved = next.events > progress.last.events || next.blocks > progress.last.blocks;
+    progress.record(next, performance.now());
     if (!moved) break;
   }
 
@@ -254,7 +243,7 @@ async function runPhase(
     const askedAt = performance.now();
     try {
       const final = await driver.snapshot();
-      if (final) record(final);
+      if (final) progress.record(final, performance.now());
       readAt = askedAt;
       break;
     } catch (err) {
@@ -273,8 +262,8 @@ async function runPhase(
   const completed = reachedTarget();
 
   return {
-    blocks: last.blocks,
-    events: last.events,
+    blocks: progress.last.blocks,
+    events: progress.last.events,
     elapsedS,
     completed,
   };

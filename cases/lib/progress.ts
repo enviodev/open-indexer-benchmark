@@ -39,6 +39,32 @@ export function hasReachedTarget(
   );
 }
 
+/** The readings of one phase, and whether the latest of them ends it. */
+export class PhaseProgress {
+  last: Snapshot = { blocks: 0, events: 0 };
+  private quietSince: number;
+  private readonly target: { blocks: number; events: number };
+
+  constructor(target: { blocks: number; events: number }, now: number) {
+    this.target = target;
+    this.quietSince = now;
+  }
+
+  record(next: Snapshot, now: number) {
+    // Arriving at the end block restarts the wait too: rows that stood still
+    // on the way there say nothing about the ones still being committed.
+    const arrived = this.last.blocks < this.target.blocks && next.blocks >= this.target.blocks;
+    if (arrived || next.events !== this.last.events) this.quietSince = now;
+    this.last = next;
+  }
+
+  /** A process that has exited will commit nothing more, so its rows are quiet. */
+  finished(now: number, exited: boolean): boolean {
+    const quietMs = exited ? Number.POSITIVE_INFINITY : now - this.quietSince;
+    return hasReachedTarget(this.last, this.target, quietMs);
+  }
+}
+
 /**
  * What to multiply a partial run's storage by to estimate the full range's, or
  * null when it covered too little of the range to say.
