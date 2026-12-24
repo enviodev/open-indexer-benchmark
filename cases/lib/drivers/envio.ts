@@ -68,7 +68,7 @@ export function createEnvioSnapshot(
 ): () => Promise<Snapshot> {
   // Furthest this phase has been seen to get. A driver is built per phase, so
   // this starts empty for each one and never carries a previous phase's work.
-  let highWater: Snapshot = { events: 0, blocks: 0, positionLeadsRows: true };
+  let highWater: Snapshot = { events: 0, blocks: 0 };
 
   return async () => {
     const [block, rows] = await Promise.all([
@@ -84,7 +84,6 @@ export function createEnvioSnapshot(
         highWater.blocks,
         blocksIndexed(config, parseInt(block, 10) || 0)
       ),
-      positionLeadsRows: true,
     };
     return highWater;
   };

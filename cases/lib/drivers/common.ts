@@ -57,12 +57,6 @@ export interface Snapshot {
    * the rate is only comparable when every tool is counted the same way.
    */
   events: number;
-  /**
-   * Set when `blocks` is a position the indexer records itself, which can
-   * reach the end of the range before the last batch of rows is committed. The
-   * range then only counts as finished once every expected row is there too.
-   */
-  positionLeadsRows?: boolean;
 }
 
 /** A database a driver's entities can be read from, and how to talk to it. */

@@ -160,7 +160,7 @@ jobs:
           INDEXER: ${{ matrix.indexer }}
           DURATION: ${{ inputs.duration }}
           WINDOWS: ${{ inputs.windows }}
-          RINDEXER_PREBUILT: ${{ steps.rindexer-binary.outputs.cache-hit == 'true' && '1' || '0' }}
+          RINDEXER_PREBUILT: ${{ steps.rindexer-binary.outputs.cache-hit }}
           ENVIO_API_TOKEN: ${{ secrets.ENVIO_API_TOKEN }}
           # The SQD Network gateway (v2.archive.subsquid.io) requires an API key
           # as of 19 May 2026. The @subsquid archive client reads it from

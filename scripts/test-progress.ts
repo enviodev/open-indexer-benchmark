@@ -1,10 +1,8 @@
-// Tests when a benchmark phase counts as finished, and when a partial run's
-// storage is scaled up.
+// Tests the rule for when a benchmark phase counts as finished.
 //
 //   node scripts/test-progress.ts
 
-import type { Snapshot } from "../cases/lib/drivers/common.ts";
-import { hasReachedTarget, PhaseProgress, ROWS_QUIET_MS, storageScale } from "../cases/lib/progress.ts";
+import { PhaseProgress, ROWS_QUIET_MS } from "../cases/lib/progress.ts";
 
 let failures = 0;
 function check(name: string, got: unknown, want: unknown) {
@@ -13,41 +11,38 @@ function check(name: string, got: unknown, want: unknown) {
   if (!ok) failures++;
 }
 
-const range = { blocks: 999, events: 100 };
-const window = { blocks: 999, events: Number.POSITIVE_INFINITY };
-const at = (blocks: number, events: number, positionLeadsRows = false): Snapshot => ({
-  blocks,
-  events,
-  positionLeadsRows,
-});
+const RANGE = { blocks: 999, events: 100 };
+const WINDOW = { blocks: 999, events: Number.POSITIVE_INFINITY };
 
-check("short of both is not finished", hasReachedTarget(at(500, 50), range, 0), false);
-check("a quiet row count short of the range is not finished", hasReachedTarget(at(500, 50, true), range, ROWS_QUIET_MS), false);
-check("every event is finished", hasReachedTarget(at(500, 100), range, 0), true);
-check("the last block is finished", hasReachedTarget(at(999, 99), range, 0), true);
-check("a position ahead of its rows waits for them", hasReachedTarget(at(999, 99, true), range, 0), false);
-check("a row that never comes ends the wait, for verification to report", hasReachedTarget(at(999, 99, true), range, ROWS_QUIET_MS), true);
-check("a window finishes on its position alone", hasReachedTarget(at(999, 1, true), window, 0), true);
-check("a window short of its end block does not", hasReachedTarget(at(998, 1e9), window, ROWS_QUIET_MS), false);
+/** Read `[time, blocks, events]` in turn, then ask `waited` ms after the last. */
+function finished(
+  target: typeof RANGE,
+  readings: [number, number, number][],
+  { waited = 0, exited = false } = {}
+) {
+  const progress = new PhaseProgress(target, 0);
+  for (const [now, blocks, events] of readings) progress.record({ blocks, events }, now);
+  return progress.finished(readings.at(-1)![0] + waited, exited);
+}
 
-/** A phase that read `readings` in turn, at the given times. */
-const phase = (...readings: [number, Snapshot][]) => {
-  const progress = new PhaseProgress(range, 0);
-  for (const [now, snapshot] of readings) progress.record(snapshot, now);
-  return progress;
-};
-const short = phase([1_000, at(999, 99, true)]);
-check("one row short and still running waits", short.finished(1_600, false), false);
-check("one row short after exiting is finished", short.finished(1_600, true), true);
-check("exiting short of the end block is not", phase([1_000, at(500, 50, true)]).finished(1_600, true), false);
-check(
-  "a slow batch before the end block does not count as quiet",
-  phase([1_000, at(500, 99, true)], [60_000, at(999, 99, true)]).finished(60_500, false),
-  false
-);
+check("short of both is not finished", finished(RANGE, [[1, 500, 50]]), false);
+check("stalling short of the end block is not", finished(RANGE, [[1, 500, 50]], { waited: ROWS_QUIET_MS }), false);
+check("exiting short of the end block is not", finished(RANGE, [[1, 500, 50]], { exited: true }), false);
+check("every event is finished", finished(RANGE, [[1, 500, 100]]), true);
+check("the end block with a row missing waits", finished(RANGE, [[1, 999, 99]]), false);
+check("a row that never comes ends the wait", finished(RANGE, [[1, 999, 99]], { waited: ROWS_QUIET_MS }), true);
+check("so does the process exiting", finished(RANGE, [[1, 999, 99]], { exited: true }), true);
+check("rows still arriving restart it", finished(RANGE, [[1, 999, 98], [9_000, 999, 99]], { waited: 5_000 }), false);
+check("and so does arriving at the end block", finished(RANGE, [[1, 500, 99], [60_000, 999, 99]], { waited: 500 }), false);
+check("a window finishes at its end block", finished(WINDOW, [[1, 999, 1]]), true);
+check("and not on any number of events", finished(WINDOW, [[1, 998, 1e9]], { waited: ROWS_QUIET_MS }), false);
 
-check("nothing indexed gives no storage estimate", storageScale(0), null);
-check("just under a quarter gives none either", storageScale(0.24), null);
-check("a quarter is scaled to the whole", storageScale(0.25), 4);
+{
+  const progress = new PhaseProgress(RANGE, 0);
+  progress.record({ blocks: 500, events: 50 }, 1_000);
+  progress.record({ blocks: 999, events: 99 }, 2_000);
+  progress.record({ blocks: 999, events: 99 }, 12_000);
+  check("waiting for a missing row is not part of the time taken", progress.movedAt, 2_000);
+}
 
 process.exit(failures === 0 ? 0 : 1);

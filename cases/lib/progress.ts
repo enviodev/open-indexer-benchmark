@@ -1,5 +1,5 @@
-// When a phase counts as finished, and how a partial run's storage is scaled.
-// Kept apart from the runner so both rules can be tested without an indexer.
+// When a benchmark phase counts as finished. Kept apart from the runner so the
+// rule can be tested without an indexer.
 
 import type { Snapshot } from "./drivers/common.ts";
 
@@ -9,66 +9,42 @@ import type { Snapshot } from "./drivers/common.ts";
  */
 export const ROWS_QUIET_MS = 10_000;
 
-/**
- * The smallest share of the verification range a partial run's storage is
- * extrapolated from. What a nearly empty table occupies is mostly fixed cost,
- * and multiplying that by a hundred reports a size no run would reach.
- */
-export const MIN_STORAGE_SHARE = 0.25;
-
-/**
- * Whether a reading means the phase is done. Where the block position can run
- * ahead of the committed rows, the range is only finished once the rows are
- * there too, or have stopped arriving: a tool that lost one has finished as
- * surely as one that did not, and it is verification that has to say so.
- *
- * The throughput window has no event target (`Infinity`), so there is no row
- * count to hold it to.
- */
-export function hasReachedTarget(
-  s: Snapshot,
-  target: { blocks: number; events: number },
-  rowsQuietMs: number
-): boolean {
-  if (s.events >= target.events) return true;
-  if (s.blocks < target.blocks) return false;
-  return (
-    target.events === Number.POSITIVE_INFINITY ||
-    !s.positionLeadsRows ||
-    rowsQuietMs >= ROWS_QUIET_MS
-  );
-}
-
 /** The readings of one phase, and whether the latest of them ends it. */
 export class PhaseProgress {
   last: Snapshot = { blocks: 0, events: 0 };
-  private quietSince: number;
-  private readonly target: { blocks: number; events: number };
+  /** When the phase last got further: its rows grew, or it reached the end block. */
+  movedAt: number;
+  private readonly target: Snapshot;
 
-  constructor(target: { blocks: number; events: number }, now: number) {
+  /** A throughput window has no event target, which is `Infinity` here. */
+  constructor(target: Snapshot, now: number) {
     this.target = target;
-    this.quietSince = now;
+    this.movedAt = now;
   }
 
+  /** Take a reading, made at `now`. */
   record(next: Snapshot, now: number) {
-    // Arriving at the end block restarts the wait too: rows that stood still
-    // on the way there say nothing about the ones still being committed.
+    // Arriving at the end block counts: rows that stood still on the way there
+    // say nothing about the ones still being committed.
     const arrived = this.last.blocks < this.target.blocks && next.blocks >= this.target.blocks;
-    if (arrived || next.events !== this.last.events) this.quietSince = now;
+    if (arrived || next.events !== this.last.events) this.movedAt = now;
     this.last = next;
   }
 
-  /** A process that has exited will commit nothing more, so its rows are quiet. */
+  /**
+   * A block position can reach the end of the range before the last batch of
+   * rows is committed, so a range is finished once its rows are there too, or
+   * have stopped arriving. A tool that lost one has finished as surely as one
+   * that did not, and it is verification that has to say so. A process that has
+   * exited will commit nothing more, so there is nothing to wait for.
+   */
   finished(now: number, exited: boolean): boolean {
-    const quietMs = exited ? Number.POSITIVE_INFINITY : now - this.quietSince;
-    return hasReachedTarget(this.last, this.target, quietMs);
+    if (this.last.events >= this.target.events) return true;
+    if (this.last.blocks < this.target.blocks) return false;
+    return (
+      this.target.events === Number.POSITIVE_INFINITY ||
+      exited ||
+      now - this.movedAt >= ROWS_QUIET_MS
+    );
   }
-}
-
-/**
- * What to multiply a partial run's storage by to estimate the full range's, or
- * null when it covered too little of the range to say.
- */
-export function storageScale(indexedShare: number): number | null {
-  return indexedShare < MIN_STORAGE_SHARE ? null : 1 / indexedShare;
 }

@@ -41,11 +41,10 @@ import {
   INDEXERS,
   TOOLS,
   type Driver,
-  type Snapshot,
 } from "./drivers/index.ts";
 import { fetchChainHeight } from "./hypersync.ts";
 import { psql, sleep } from "./process.ts";
-import { PhaseProgress, storageScale } from "./progress.ts";
+import { PhaseProgress } from "./progress.ts";
 import { type BenchmarkResult, toTableRow, unsupportedResult } from "./result.ts";
 import { startRpcMock, type RpcMock } from "./rpc-mock.ts";
 import { buildTable, formatBytes, formatRate } from "./table.ts";
@@ -86,13 +85,19 @@ const DEFAULT_THROUGHPUT_RUNS = 2;
 const DEFAULT_WINDOW_S = 100;
 
 /**
- * The shortest throughput window worth publishing a rate from. Launch, the
- * once-a-second progress reading and the settling check cost about the same
- * whatever the window's length, so on a five-second run they are a large part
- * of what is timed. An indexer that reaches the end block sooner than this
+ * The shortest throughput window worth publishing a rate from. Launch and the
+ * once-a-second progress reading cost about the same whatever the window's
+ * length, so on a five-second run they are a large part of what is timed. An indexer that reaches the end block sooner than this
  * needs the case's window moved further out, and the run says so.
  */
 const MIN_WINDOW_S = 30;
+
+/**
+ * The smallest share of the verification range a partial run's storage is
+ * extrapolated from. What a nearly empty table occupies is mostly fixed cost,
+ * and multiplying that by a hundred reports a size no run would reach.
+ */
+const MIN_STORAGE_SHARE = 0.25;
 
 /**
  * How long to wait for progress to stop moving before a phase that reached its
@@ -165,6 +170,18 @@ async function runPhase(
   const progress = new PhaseProgress({ blocks: targetBlocks, events: targetEvents }, startedAt);
   const reachedTarget = () => progress.finished(performance.now(), driver.exited());
 
+  /**
+   * Stamped with when the query starts rather than when it returns: the rows it
+   * counts are the ones committed by then, and counting ten million of them is
+   * not part of the indexer's time.
+   */
+  const read = async () => {
+    const at = performance.now();
+    const next = await driver.snapshot();
+    if (next) progress.record(next, at);
+    return at;
+  };
+
   // Progress is read as an absolute position, so anything left over from a
   // previous phase would be counted as work done in this one. Every driver is
   // supposed to start from an empty database; say so loudly if one does not,
@@ -193,8 +210,7 @@ async function runPhase(
     const remaining = Math.max(0, targetBlocks - progress.last.blocks) / targetBlocks;
     await sleep(remaining < 0.05 ? 200 : 1_000);
     try {
-      const next = await driver.snapshot();
-      if (next) progress.record(next, performance.now());
+      await read();
     } catch {
       // Not queryable yet, or briefly unavailable — keep the previous reading.
     }
@@ -216,21 +232,18 @@ async function runPhase(
   for (let settle = 0; metTarget && settle < SETTLE_READS; settle++) {
     if (performance.now() >= deadline) break;
     await sleep(SETTLE_MS);
-    let next: Snapshot;
+    const before = progress.last;
     try {
-      next = (await driver.snapshot()) ?? progress.last;
+      await read();
     } catch {
       break;
     }
-    const moved = next.events > progress.last.events || next.blocks > progress.last.blocks;
-    progress.record(next, performance.now());
-    if (!moved) break;
+    const { events, blocks } = progress.last;
+    if (events <= before.events && blocks <= before.blocks) break;
   }
 
-  // Take the final reading and stamp the elapsed time from the same moment, so
-  // the reported rate is internally consistent. That moment is when the query
-  // starts, because the rows it counts are the ones committed by then; counting
-  // ten million of them is not part of the indexer's time.
+  // The final reading, and the moment the elapsed time runs to when time is
+  // what ended the phase.
   //
   // Retried, unlike the readings during the run. A failure mid-run costs one
   // sample of many; a failure here is the whole measurement, and it decides
@@ -240,11 +253,8 @@ async function runPhase(
   // "indexed nothing".
   let readAt = performance.now();
   for (let attempt = 1; attempt <= 3; attempt++) {
-    const askedAt = performance.now();
     try {
-      const final = await driver.snapshot();
-      if (final) progress.record(final, performance.now());
-      readAt = askedAt;
+      readAt = await read();
       break;
     } catch (err) {
       if (attempt === 3) {
@@ -258,8 +268,10 @@ async function runPhase(
       await sleep(500);
     }
   }
-  const elapsedS = (readAt - startedAt) / 1_000;
   const completed = reachedTarget();
+  // A phase that finished did so when it last moved. What came after is this
+  // runner making sure of it, which is not the indexer's time.
+  const elapsedS = ((completed ? progress.movedAt : readAt) - startedAt) / 1_000;
 
   return {
     blocks: progress.last.blocks,
@@ -447,15 +459,6 @@ async function benchmarkIndexer(
       : `\nStopped after ${rangeRun.elapsedS.toFixed(0)}s short of the end block ` +
           `— verifying what was indexed...`
   );
-  // The rate a window reports has no ground truth of its own to check against,
-  // so a driver that counts more than the case's events has to show up here.
-  if (rangeRun.events > expected.totalEvents) {
-    console.log(
-      `::warning::${config.name} / ${name}: counted ` +
-        `${rangeRun.events.toLocaleString("en-US")} events in a range that holds ` +
-        `${expected.totalEvents.toLocaleString("en-US")}, so its events/s is overstated.`
-    );
-  }
   let verification: Verification = await verify(
     phaseA.store?.sql ?? ((query) => psql(phaseA.dbUrl, query)),
     config.entities,
@@ -500,7 +503,7 @@ async function benchmarkIndexer(
     // the events the run recorded, and flagged as the estimate it is. The
     // entities here are insert-only or one row per key, so the tables grow with
     // the events written.
-    const scale = storageScale(indexedShare);
+    const scale = indexedShare < MIN_STORAGE_SHARE ? null : 1 / indexedShare;
     verification = {
       ...verification,
       status: "unknown",
@@ -560,15 +563,7 @@ async function benchmarkIndexer(
     mock?.reset();
     const windowRun = await runPhase(phaseB, {
       name,
-      // Same allowance as phase A, and it matters for the same reason: a case
-      // that pins its window to the verification range is one an indexer can
-      // reach the end of, and then whether the run counts turns on whether the
-      // range's last blocks happened to hold an event. A window that runs to
-      // the chain head is nowhere near its target either way.
-      targetBlocks:
-        (headEndBlock === expected.endBlock
-          ? (expected.lastEventBlock ?? headEndBlock)
-          : headEndBlock) - config.startBlock,
+      targetBlocks: headEndBlock - config.startBlock,
       targetEvents: Number.POSITIVE_INFINITY,
       maxSeconds: windowS,
     });

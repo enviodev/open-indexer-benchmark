@@ -6,7 +6,7 @@
 //
 // The expectations run N at a time (4 unless told otherwise), each in a process
 // of its own: every one makes its own chain and database, and nearly all of its
-// time is spent waiting. --parallel=1 runs them one after another in this one.
+// time is spent waiting.
 //
 // Every published reliability score is a claim that the harness would have
 // noticed something. Nothing else in this repository can check that claim: the
@@ -624,17 +624,13 @@ const isLong = (index: number) =>
   EXPECTATIONS[index].scenario === "reorg-cases" && !!EXPECTATIONS[index].defects;
 queue.sort((a, b) => Number(isLong(b)) - Number(isLong(a)));
 
-if (PARALLEL === 1) {
-  for (const index of queue) await runExpectation(index);
-} else {
-  await Promise.all(
-    Array.from({ length: PARALLEL }, async (_, slot) => {
-      for (let index = queue.shift(); index !== undefined; index = queue.shift()) {
-        await runInSlot(index, slot);
-      }
-    })
-  );
-}
+await Promise.all(
+  Array.from({ length: PARALLEL }, async (_, slot) => {
+    for (let index = queue.shift(); index !== undefined; index = queue.shift()) {
+      await runInSlot(index, slot);
+    }
+  })
+);
 
 // ── The catalog and the implementations describe the same suite ──
 

@@ -142,7 +142,7 @@ export const rindexerDriver = (mode: "rpc" | "hypersync"): DriverFactory => ({
       }
 
       // CI builds the binary once, in a job of its own, and says so.
-      if (isRustProject && !(process.env.RINDEXER_PREBUILT === "1" && existsSync(rustBin))) {
+      if (isRustProject && process.env.RINDEXER_PREBUILT !== "true") {
         console.log("Building the rindexer rust project...\n");
         await exec("cargo", ["build", "--release", "--locked"], dir, env);
       }
