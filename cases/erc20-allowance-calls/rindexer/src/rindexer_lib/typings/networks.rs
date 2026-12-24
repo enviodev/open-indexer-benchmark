@@ -37,7 +37,8 @@ async fn create_shadow_client(
             .unwrap(),
     );
     create_client(
-        rpc_url,
+        "ethereum",
+        &[rpc_url.to_string()],
         chain_id,
         compute_units_per_second,
         max_block_range,
@@ -57,7 +58,8 @@ pub async fn get_ethereum_provider_cache() -> Arc<JsonRpcCachedProvider> {
             let chain_state_notification = None;
 
             create_client(
-                &public_read_env_value("ETHEREUM_RPC").unwrap_or("ETHEREUM_RPC".to_string()),
+                "ethereum",
+                &[public_read_env_value("ETHEREUM_RPC").unwrap_or("ETHEREUM_RPC".to_string())],
                 1,
                 None,
                 // Hand-set: the upstream RPC rejects eth_getLogs responses above
@@ -97,6 +99,7 @@ pub async fn get_ethereum_provider_hypersync() -> Arc<dyn ChainProvider> {
                 batch_size: None,
                 max_batch_size: None,
                 response_bytes_target: None,
+                r#for: None,
             };
             let rpc_provider = get_ethereum_provider_cache().await;
             create_hypersync_provider(&hypersync_config, "ethereum", 1, None, rpc_provider)

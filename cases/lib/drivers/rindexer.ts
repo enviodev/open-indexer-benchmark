@@ -23,7 +23,7 @@ export const RINDEXER_DB_URL = `postgresql://postgres:rindexer@localhost:${PG_PO
 /**
  * The CLI release the no-code projects run on. Pinned like every other tool's
  * version, so a rate can only move when a commit moves it; the rust projects
- * pin the crate in their Cargo.toml. 0.43.0 is the oldest that will do: an
+ * pin the crate to the same release in their Cargo.toml. 0.43.0 is the oldest that will do: an
  * earlier CLI ignores `networks[].hypersync` and quietly serves the run over
  * RPC.
  */

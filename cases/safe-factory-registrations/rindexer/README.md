@@ -72,5 +72,5 @@ cargo build --release
 ./target/release/safe-indexer --indexer
 ```
 
-The HyperSync row needs rindexer v0.43.0+ (the crate this project pins) and an
-`ENVIO_API_TOKEN`; set `RINDEXER_HYPERSYNC=true` to switch the data source.
+The HyperSync row needs an `ENVIO_API_TOKEN`; set `RINDEXER_HYPERSYNC=true` to
+switch the data source.

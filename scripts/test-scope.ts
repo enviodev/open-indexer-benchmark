@@ -11,6 +11,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { INDEXERS as REGISTERED, TOOLS } from "../cases/lib/drivers/index.ts";
+import { RINDEXER_VERSION } from "../cases/lib/drivers/rindexer.ts";
 import { selectScope } from "./select-scope.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,7 +52,12 @@ let failures = 0;
   for (const c of CASES) {
     const manifest = resolve(ROOT, "cases", c, "rindexer", "Cargo.toml");
     if (!existsSync(manifest)) continue;
-    const crate = readFileSync(manifest, "utf8").match(/^name\s*=\s*"([^"]+)"/m)?.[1];
+    const text = readFileSync(manifest, "utf8");
+    if (!text.includes(`tag = "v${RINDEXER_VERSION}"`)) {
+      console.error(`FAIL ${c}: its rindexer crate is not on ${RINDEXER_VERSION}, as the CLI is`);
+      failures++;
+    }
+    const crate = text.match(/^name\s*=\s*"([^"]+)"/m)?.[1];
     if (!crate?.endsWith("indexer")) {
       console.error(`FAIL ${c}: the cached path */release/*indexer does not match "${crate}"`);
       failures++;
