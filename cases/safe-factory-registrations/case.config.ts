@@ -65,12 +65,14 @@ const START_BLOCK = 24_600_000;
 // 140-260s to finish it, and twice the range would leave both with a partial row
 // instead of a verified one.
 //
-// The throughput window is not held to it. The fastest tools are through these
-// blocks in five seconds, too short to time, so the window runs towards the
-// chain head like the other EVM cases. Deployments thin out past block
-// 24,700,000 but the work does not: the children already registered keep
-// emitting, at 0.9 events per block up to block 26,600,000.
+// The throughput window runs further, as the fastest tools are through these
+// blocks in five seconds, too short to time. It stops where they have had just
+// over thirty seconds of work, not at the chain head: every tool of a scenario
+// reads the same endpoint at the same time, and following this many contracts is
+// heavy enough on it that a longer window slows the tools still verifying. It
+// also keeps the window near the burst, past which there are fewer events.
 const VERIFY_END_BLOCK = 24_630_000;
+const THROUGHPUT_END_BLOCK = 25_300_000;
 
 // ── The Safe ABI, as it is actually deployed ────────────────────────────
 //
@@ -228,6 +230,7 @@ export const caseConfig: EvmCaseConfig = {
   contract: FACTORIES,
   startBlock: START_BLOCK,
   verifyEndBlock: VERIFY_END_BLOCK,
+  throughputEndBlock: THROUGHPUT_END_BLOCK,
   topics: [PROXY_CREATION_TOPIC],
 
   // Substreams reads through StreamingFast, which bills by the request and

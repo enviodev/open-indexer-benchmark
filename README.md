@@ -188,7 +188,7 @@ Not everything an indexer needs is in the logs. Every approval on the eight busi
 
 ### Factory Contract Registration
 
-What happens when you do not know the contracts up front? The indexer watches the Safe proxy factories, and every proxy they create becomes another contract it has to follow from that moment on: 82,268 of them in the range checked for correctness, and over 450,000 by the time the fastest indexers near the chain head.
+What happens when you do not know the contracts up front? The indexer watches the Safe proxy factories, and every proxy they create becomes another contract it has to follow from that moment on: 82,268 of them in the range checked for correctness, and 296,000 by the end of the throughput window.
 
 <!-- BENCHMARK:safe-factory-registrations:START -->
 | tool | source | events/s | blocks/s | vs best | data | storage |
