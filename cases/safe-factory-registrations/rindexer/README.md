@@ -5,22 +5,21 @@ Mainnet: every `ProxyCreation` from the four canonical deployments, and the
 fifteen events the created proxies emit, aggregated into the tables the case
 verifies.
 
-This case was long marked unsupported for rindexer. That verdict was written
-for a **no-code** project, where it is real: table names derive from event
-names (so the two-layout events can't get two tables), and the whole protocol
-had to fit one contract. A **rust** project owns its handlers and tables, which
-dissolves both constraints — the protocol is expressed as eight contracts, and
-every handler writes one hand-owned table set in the `safe_case` schema:
+It is a **rust** project because a no-code one cannot express the case: its
+table names derive from event names, so the two-layout events have nowhere to
+keep both. Here the protocol is expressed as eight contracts, and every handler
+writes one hand-owned table set in the `safe_case` schema:
 
 - **Two factory generations.** The 1.3.0-era factories emit
   `ProxyCreation(address proxy, address singleton)` with everything in the
   payload; 1.4.1 indexed `proxy`, same topic0. Child extraction needs the right
   ABI per generation, so each generation gets its own factory definition (the
   two addresses within a generation share one).
-- **Ten dual-layout child events.** Safe 1.4.x made one argument of ten child
+- **Dual-layout child events.** Safe 1.4.x made one argument of eight child
   events `indexed` without changing the signature — one topic0, two layouts —
   and a proxy can emit either (it can be re-pointed at another singleton after
-  creation). Each layout is registered as its own contract; a log decodes under
+  creation). `ChangedMasterCopy` and `ChangedModuleGuard` are registered in both
+  layouts with them. Each layout is registered as its own contract; a log decodes under
   exactly one, so together they capture everything with no duplicates. The
   five events whose layout never changed live in one Common registration per
   generation.
@@ -73,5 +72,5 @@ cargo build --release
 ./target/release/safe-indexer --indexer
 ```
 
-The HyperSync row needs rindexer v0.43.0+ (the crate this project pins) and an
-`ENVIO_API_TOKEN`; set `RINDEXER_HYPERSYNC=true` to switch the data source.
+The HyperSync row needs an `ENVIO_API_TOKEN`; set `RINDEXER_HYPERSYNC=true` to
+switch the data source.

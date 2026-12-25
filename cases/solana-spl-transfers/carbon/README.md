@@ -83,7 +83,7 @@ live in the URL, so keep yours in `.env`, which is gitignored.
 ### Measured
 
 Over the scenario's 4,000-slot verification range against an archive node, at
-the concurrency and queue sizes above: 211.6s, 18.9 blocks/s, 563.2 events/s,
+the concurrency and queue sizes above: 211.6s, 18.9 blocks/s, 563.2 rows/s,
 all 119,152 transfers matching the ground truth. That is the row the root
 README publishes. The range takes most of the benchmark's five-minute
 allowance for a verification run.

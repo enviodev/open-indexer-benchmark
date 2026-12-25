@@ -8,7 +8,9 @@ services:
     ports:
       - ${SUBQUERY_PG_PORT:-5432}:5432
     volumes:
-      - .data/postgres:/var/lib/postgresql/data
+      # Not a bind mount: postgres would own it, and the next run could not
+      # delete it.
+      - subquery-pgdata:/var/lib/postgresql/data
     environment:
       POSTGRES_PASSWORD: postgres
     healthcheck:
@@ -44,3 +46,6 @@ services:
       interval: 3s
       timeout: 5s
       retries: 10
+
+volumes:
+  subquery-pgdata:

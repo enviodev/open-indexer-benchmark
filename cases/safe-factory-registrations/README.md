@@ -1,6 +1,6 @@
 # Factory Contract Registration
 
-Index the canonical Safe proxy factories on Ethereum Mainnet from block 24,600,000 to 24,630,000 and every proxy they create. Both phases run that one range, by the end of which the registered contract set is 82,268 deep.
+Index the canonical Safe proxy factories on Ethereum Mainnet from block 24,600,000 to 24,630,000 and every proxy they create, by the end of which the registered contract set is 82,268 deep. The throughput window starts at the same block and carries on to block 25,300,000.
 
 The other cases fix the contract set in configuration. This one does not: nothing is known about the children at build time, and the set grows throughout the run. What is measured is the cost of that growth — how an indexer's per-contract bookkeeping, address matching and log filtering hold up as the set gets large.
 
@@ -60,7 +60,7 @@ Safe 1.4.x made an argument `indexed` on eight of these events — `ExecutionSuc
 | Squid SDK | two decoders, picked in the handler from the log's topic count |
 | Subgraph | two handlers; Graph Node runs whichever one's ABI can decode the log |
 | SubQuery | one only — see the note below |
-| Rindexer | neither — the case is skipped |
+| Rindexer | one contract per layout, written to the same tables |
 
 SubQuery resolves an event from its topic0 alone, so two fragments sharing one make every such log ambiguous and lose both layouts. It declares the 1.4.x layout, which is the majority, and the older layout goes undecoded — visible in the results table as missing rows rather than as a crash.
 
@@ -77,9 +77,9 @@ logIndex n + 1  ProxyCreation  ← emitted by the factory, announcing that proxy
 
 The child's event precedes the factory event that announces it. An indexer that discovers children strictly in event order has not registered the proxy at the moment its `SafeSetup` goes past, and cannot record it. An indexer that resolves the factory's child address set ahead of matching child logs can.
 
-This is deliberate. Both designs are defensible, the difference is invisible in the usual factory example where children only emit events days later, and it decides whether a real Safe indexer sees the owners and threshold a safe was created with. The case exists partly to make that difference measurable, so a tool recording 0 of the 927 `SafeSetup` rows is reporting a design choice, not a bug, and the note under the results table says so.
+This is deliberate. Both designs are defensible, the difference is invisible in the usual factory example where children only emit events days later, and it decides whether a real Safe indexer sees the owners and threshold a safe was created with. The case exists partly to make that difference measurable.
 
-Every implementation here is written the way that tool's own documentation recommends. None of them is nudged toward or away from capturing the setup events.
+Where the discovery happens inside the tool, the implementation takes what the tool does. Where it happens in the handler, as with the Squid SDK, the handler does what a careful author would: it registers a batch's proxies before looking at their events.
 
 ## Implementations
 
@@ -102,24 +102,24 @@ ENVIO_API_TOKEN=your-token SUBSTREAMS_API_KEY=your-key \
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth, and an [SQD](https://portal.sqd.dev) API key (`SQD_API_KEY`) for the Squid SDK run that reads from SQD Network.
+Requires Node 24, Docker, a Rust toolchain (for the Rindexer implementation), an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth, and an [SQD](https://portal.sqd.dev) API key (`SQD_API_KEY`) for the Squid SDK run that reads from SQD Network.
 
 ```bash
 ENVIO_API_TOKEN=your-token SQD_API_KEY=your-key node cases/safe-factory-registrations/run.ts
 ```
 
-Each indexer indexes the range to completion — its database is then checked against `expected.json` and measured — before re-running the same range for the throughput window. Indexers too slow to finish it within that window skip the re-run and report their rate from the verification run.
+Each indexer indexes the range to completion — its database is then checked against `expected.json` and measured — before starting again from the same block for the throughput window. Indexers too slow to finish the range within that window skip the second run and report their rate from the verification run.
 
-The verification run is capped at five minutes, as in every scenario. The range is thirty thousand blocks, eighty-five thousand events and eighty thousand contract registrations, and this is the case most likely to hit that cap — an indexer that does is stopped there and verified on what it managed, so its row carries the rate it achieved, a `~` storage figure scaled from the share of the range it covered, and a note naming the share of the data it is missing.
+The verification run is capped at five minutes, as in every scenario. The range is thirty thousand blocks, eighty-five thousand events and eighty thousand contract registrations, and this is the case most likely to hit that cap — an indexer that does is stopped there and verified on what it managed, so its row carries the rate it achieved, a `~` storage figure scaled from the share of the range it covered (blank under a quarter), and a note naming the share of the data it is missing.
 
-The range is sized against that cap. It was 60,000 blocks while the cap was ten minutes; at five, the two slowest tools that were finishing it — Ponder at 462s and the Squid SDK on RPC at 403s — would have been cut off around two thirds of the way through and lost their verification. Thirty thousand blocks puts them near 200s, with room for a noisy runner.
+The throughput window starts at the same block and stops at block 25,300,000, by which 296,000 contracts are registered. The first 100,000 blocks are the busiest stretch of Safe deployments on the chain, with 224,000 of them; after that the work shifts from registering contracts to following them. The fastest indexers cover all of it in a little over 30 seconds, and are rated over the time it took. Slower ones spend their window in the first part.
 
-Unlike the other cases, the throughput window stops at a fixed block rather than at the chain head. Both phases then walk the same range and the same contract-set growth, and the alternative is worse in both directions: Safe's deployment traffic comes in bursts, so a head-bound window would run past the burst into blocks holding a fifth of an event each and end up measuring how fast an indexer skips. The fastest indexers reach the end block before the window closes, and their rate is computed over the time it took.
+Unlike the other EVM scenarios it does not run towards the chain head. The indexers run side by side, most of them on the same endpoint, and following this many contracts loads it enough that a longer window slows the ones still working through the verification range.
 
-The throughput window defaults to 60 seconds. Pass a custom duration (in seconds) with `--duration`:
+The throughput window defaults to 100 seconds. Pass a custom duration (in seconds) with `--duration`:
 
 ```bash
-ENVIO_API_TOKEN=your-token node cases/safe-factory-registrations/run.ts --duration=60
+ENVIO_API_TOKEN=your-token node cases/safe-factory-registrations/run.ts --duration=100
 ```
 
 Run a specific indexer:
@@ -154,9 +154,9 @@ A `factory()` reads one event layout, so there are two child declarations — `S
 
 ### Rindexer
 
-Skipped, and published as a row of dashes with the reason. Two parts of the case are out of reach:
+Every event is its own stream, and the proxies' events wait for the registrations. In the throughput window it is still registering when time runs out, so its row has a rows/s but no blocks/s.
 
-Long marked unsupported — a verdict written for a **no-code** project, where it is real: no-code names tables after events (so the dual-layout events cannot get two decodes), and multiple contracts produce identically named tables that table resolution rejects as ambiguous. The case now runs as a **rust** project, whose handlers own their tables: the protocol is expressed as eight contracts — one factory definition per factory generation, one contract per event layout for the ten dual-layout events — all writing one hand-owned table set. The [project README](./rindexer/README.md) walks through the structure and the documented hand-edits it needs on top of `rindexer codegen` output.
+Runs as a **rust** project, whose handlers own their tables. A no-code project cannot express the case: it names tables after events, so an event with two layouts has nowhere to keep both. The protocol is declared as eight contracts, one factory definition per factory generation and one contract per layout for the events that have two, all writing one set of tables. The [project README](./rindexer/README.md) covers the structure and the hand-edits it needs on top of `rindexer codegen`.
 
 ### Squid SDK
 
@@ -164,7 +164,7 @@ Runs the processor and GraphQL server as separate native Node.js processes, with
 
 Both factory generations share a topic0, so one subscription covers all four addresses and the handler picks a decoder from the address the log came from.
 
-There is no address list to give the processor for the children, so `SafeSetup` is subscribed to by topic chain-wide and the handler drops logs from proxies these factories did not create — the pattern SQD's own factory-contract guide describes. The set of known proxies is built as the batch is walked, in chain order.
+There is no address list to give the processor for the children, so `SafeSetup` is subscribed to by topic chain-wide and the handler drops logs from proxies these factories did not create — the pattern SQD's own factory-contract guide describes. Each batch is walked twice, first for the proxies it creates and then for their events, so a `SafeSetup` that precedes its `ProxyCreation` is kept.
 
 The `sqd` variant ingests from the SQD Network gateway (`v2.archive.subsquid.io`), which requires an API key as of 19 May 2026. Set `SQD_API_KEY` (from [portal.sqd.dev](https://portal.sqd.dev)); without it the processor fails with `CREDENTIALS_INVALID` and indexes nothing.
 

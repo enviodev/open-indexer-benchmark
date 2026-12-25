@@ -59,6 +59,15 @@ const RESULTS: BenchmarkResult[] = [
     eventsPerSec: 70.9,
     blocksPerSec: 792.7,
   }),
+  // Rows stored, but its slowest stream never moved.
+  result({
+    name: "Rindexer",
+    toolUrl: "https://rindexer.xyz",
+    source: "HyperSync",
+    sourceUrl: HYPERSYNC,
+    eventsPerSec: 2_601.7,
+    blocksPerSec: 0,
+  }),
   result({
     name: "Ponder",
     toolUrl: "https://ponder.sh",
@@ -86,7 +95,7 @@ console.log("\nChecks:");
 
 check("every row round-trips", parsed.length === rows.length, `${parsed.length} of ${rows.length}`);
 
-// Sorted by events/s, so the parsed order is the rendered order.
+// Sorted by rows/s, so the parsed order is the rendered order.
 const sorted = [...rows].sort((a, b) => b.eventsPerSec - a.eventsPerSec);
 check(
   "cells survive verbatim",
@@ -115,7 +124,13 @@ check(
   parsed.map(rowKey).join(" / ")
 );
 
-const rindexer = parsed.find((row) => row.name === "Rindexer")!;
+check(
+  "a rate without a block position leaves blocks/s blank, and no data reads as zero",
+  sorted.filter((row) => row.cells.blocks === "—").map((row) => row.eventsPerSec).join() ===
+    "2601.7" && sorted.at(-1)!.cells.blocks === "0.0"
+);
+
+const rindexer = parsed.find((row) => row.name === "Rindexer" && row.cells.source.includes("RPC"))!;
 check(
   "failure detail is recovered from its numbered note",
   rindexer.cells.correctnessDetail ===
@@ -192,7 +207,7 @@ check(
 // A row whose runs still disagreed after the gate measured it again is flagged
 // in the run's report with how far apart they were, and must still read back as
 // the same tool with the same rate if that report is ever parsed.
-const unstableRow = { ...rows[2], unstable: "4 runs ranged 42.9–269.0 events/s against 269.0 last published; the median is shown" };
+const unstableRow = { ...rows[2], unstable: "4 runs ranged 42.9–269.0 rows/s against 269.0 last published; the median is shown" };
 const withUnstable = buildTable([rows[0], unstableRow]);
 check(
   "an unstable row is flagged and explained under the table",

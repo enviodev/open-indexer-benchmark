@@ -71,11 +71,6 @@ const annotate = gate !== "recheck";
 const recheck: { case: string; indexers: string[] }[] = [];
 
 /**
- * Scenario names live in each case's config so the README, the job summary and
- * the PR comment cannot drift apart. Falling back to the slug keeps a new case
- * publishing results even before it has a config to import.
- */
-/**
  * Rows a scenario publishes but never runs here: a tool it keeps local-only is
  * measured by hand and committed, so its row is carried forward on every run
  * by design. Warning about those would cry wolf on every push.
@@ -115,6 +110,11 @@ async function notRunReasons(
   }
 }
 
+/**
+ * Scenario names live in each case's config so the README, the job summary and
+ * the PR comment cannot drift apart. Falling back to the slug keeps a new case
+ * publishing results even before it has a config to import.
+ */
 async function caseTitle(name: string): Promise<string> {
   try {
     const mod = await import(resolve(ROOT, "cases", name, "case.config.ts"));
@@ -198,12 +198,12 @@ for (const benchCase of cases) {
     if (verdict?.kind === "shift" && annotate) {
       console.log(
         `::notice::${title}: ${label} moved from ${formatRate(verdict.from)} to ` +
-          `${formatRate(verdict.to)} events/s, and all ${rates.length} runs agree — publishing.`
+          `${formatRate(verdict.to)} rows/s, and all ${rates.length} runs agree — publishing.`
       );
     } else if (verdict?.kind === "recheck") {
       console.log(
         `${title}: ${label} moved from ${formatRate(verdict.from)} to ` +
-          `${formatRate(verdict.to)} events/s and its runs disagree — measuring it again.`
+          `${formatRate(verdict.to)} rows/s and its runs disagree — measuring it again.`
       );
       toRecheck.push(indexer);
     } else if (verdict?.kind === "unstable") {
@@ -316,7 +316,7 @@ for (const benchCase of cases) {
     if (spread.length > 0) {
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `<details><summary>Samples per row (events/s)</summary>\n\n` +
+        `<details><summary>Samples per row (rows/s)</summary>\n\n` +
           `| row | runs | min | median | max |\n| --- | --- | --- | --- | --- |\n` +
           `${spread.join("\n")}\n\n</details>\n\n`
       );

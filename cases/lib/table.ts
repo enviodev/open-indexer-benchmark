@@ -20,7 +20,7 @@ export interface ResultCells {
 }
 
 /** A metric cell with no value — an unsupported tool has one in every column. */
-const NO_VALUE = "—";
+export const NO_VALUE = "—";
 
 export interface TableRow {
   /** Display name. Not unique — the same tool appears once per data source. */
@@ -65,7 +65,7 @@ function linkText(cell: string): string {
   return (cell.match(/^\[([^\]]+)\]/)?.[1] ?? cell).trim();
 }
 
-const COLUMNS = ["tool", "source", "events/s", "blocks/s", "vs best", "data", "storage"];
+const COLUMNS = ["tool", "source", "rows/s", "blocks/s", "vs best", "data", "storage"];
 
 export function formatRate(n: number): string {
   return n.toLocaleString("en-US", {

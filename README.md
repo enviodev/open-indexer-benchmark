@@ -2,7 +2,7 @@
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20Chat-7289da?logo=discord&logoColor=white)](https://discord.com/invite/envio)
 
-An open and honest benchmark for blockchain indexers. Every number below comes from code in this repository, so you can run it yourself and check, and the tables are refreshed automatically by scheduled CI runs.
+An open and honest benchmark for blockchain indexers. Every number below comes from code in this repository, so you can run it yourself and check, and CI re-measures the tables whenever a change is merged.
 
 If you want to know how the numbers are produced, or what a column means, that is all in [METHODOLOGY.md](./METHODOLOGY.md).
 
@@ -188,7 +188,7 @@ Not everything an indexer needs is in the logs. Every approval on the eight busi
 
 ### Factory Contract Registration
 
-What happens when you do not know the contracts up front? The indexer watches the Safe proxy factories, and every one of the 82,268 proxies they create becomes another contract it has to follow from that moment on.
+What happens when you do not know the contracts up front? The indexer watches the Safe proxy factories, and every proxy they create becomes another contract it has to follow from that moment on: 82,268 of them in the range checked for correctness, and 296,000 by the end of the throughput window.
 
 <!-- BENCHMARK:safe-factory-registrations:START -->
 | tool | source | events/s | blocks/s | vs best | data | storage |
@@ -219,7 +219,7 @@ What happens when you do not know the contracts up front? The indexer watches th
 
 ### Time-Based Snapshots
 
-Some data is read at a fixed time rather than when something happens. The indexer keeps an hourly price snapshot of the Uniswap V3 USDC/WETH 0.3% pool, including the hours nobody traded, so it has to act on every block, not just the pool's events.
+Some data is read at a fixed time rather than when something happens. The indexer keeps an hourly price snapshot of the Uniswap V3 USDC/WETH 0.3% pool, including the hours nobody traded, so it has to act on every block, not just the pool's events, and each block it handles counts as a row.
 
 <!-- BENCHMARK:uniswap-hourly-snapshots:START -->
 | tool | source | events/s | blocks/s | vs best | data | storage |

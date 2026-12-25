@@ -9,7 +9,7 @@ description: ERC-20 approvals, with the resulting allowance read back from the c
 # answer several times over.
 #
 # Measured on the verification range and two 60s windows, holding everything
-# else fixed: 5,000 → 8,188 events/s at 3,921 calls in flight; 20,000 → 10,890
+# else fixed: 5,000 → 8,188 rows/s at 3,921 calls in flight; 20,000 → 10,890
 # at 15,473; 50,000 → 9,503 at 38,000. It turns over past 20,000, where the
 # batch costs more in storage writes and memory than the extra concurrency is
 # worth, so 20,000 is where this sits.

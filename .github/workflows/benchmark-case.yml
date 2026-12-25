@@ -66,7 +66,7 @@ jobs:
           - 5433:5432
         options: >-
           --health-cmd pg_isready
-          --health-interval 10s
+          --health-interval 2s
           --health-timeout 5s
           --health-retries 5
     steps:
@@ -95,27 +95,23 @@ jobs:
           # that has to change it, since that is where the release is pinned.
           key: gnd-${{ hashFiles('cases/lib/drivers/subgraph.ts') }}
 
-      # The rust rindexer project pulls in alloy and the rindexer crate, which
-      # is several minutes of compilation from cold. It happens before the
-      # timer starts, so it costs CI wall clock rather than benchmark
-      # accuracy — the cache keeps that cost off most runs.
-      - name: Cache cargo build
-        if: matrix.indexer == 'rindexer' || matrix.indexer == 'rindexer-hypersync'
-        uses: actions/cache@v4
+      # A rust rindexer project takes about ten minutes to compile. The binary
+      # comes from benchmarks.yml's `build-rindexer` job, which has it ready
+      # before the first scenario that needs it on a full run; the key has to
+      # match the one there. A miss builds it here, before the timer starts.
+      - name: Restore the rindexer binary
+        id: rindexer-binary
+        if: startsWith(matrix.indexer, 'rindexer') && hashFiles(format('cases/{0}/rindexer/Cargo.toml', inputs.case)) != ''
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            cases/${{ inputs.case }}/rindexer/target
-          key: cargo-${{ inputs.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.toml', inputs.case)) }}
-          restore-keys: cargo-${{ inputs.case }}-
+          path: cases/${{ inputs.case }}/rindexer/target/release/*indexer
+          key: rindexer-bin-${{ inputs.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', inputs.case), format('cases/{0}/rindexer/rust-toolchain.toml', inputs.case), format('cases/{0}/rindexer/src/**', inputs.case)) }}
 
       - name: Prepare services
         # Inputs and matrix values are read from the environment rather than
         # expanded into the script text: they reach the shell as data, and
         # quoting stays correct whatever they contain.
         env:
-          GITHUB_TOKEN: ${{ github.token }}
           INDEXER: ${{ matrix.indexer }}
           CASE: ${{ inputs.case }}
         run: |
@@ -133,39 +129,8 @@ jobs:
               ;;
             rindexer|rindexer-hypersync)
               docker compose -f "$CASE_DIR/rindexer/docker-compose.yml" pull
-              # A rust project is a crate of its own and runs its own binary,
-              # so it is compiled here rather than installing the CLI. The
-              # build is outside the benchmark timer either way.
-              if [ -f "$CASE_DIR/rindexer/Cargo.toml" ]; then
-                rustup update stable
-                rustup default stable
-                cargo build --release --manifest-path "$CASE_DIR/rindexer/Cargo.toml"
-              else
-                # install.sh resolves "latest" via an UNAUTHENTICATED GitHub API
-                # call (60 req/h, shared across Actions runners) and does not guard
-                # an empty result: when throttled the version is blank and the
-                # download URL 404s (".../releases/download/v/..."), failing the job
-                # and silently dropping rindexer from the table. Resolve the tag
-                # ourselves with an authenticated call (5000 req/h) and pin it via
-                # --version, which still tracks the latest release.
-                RINDEXER_VERSION=""
-                for i in 1 2 3; do
-                  RINDEXER_VERSION=$(curl -fsSL \
-                    -H "Authorization: Bearer $GITHUB_TOKEN" \
-                    -H "Accept: application/vnd.github+json" \
-                    https://api.github.com/repos/joshstevens19/rindexer/releases/latest \
-                    | jq -r '.tag_name // empty' | sed 's/^v//') || true
-                  [ -n "$RINDEXER_VERSION" ] && break
-                  echo "rindexer version lookup attempt $i failed; retrying..." >&2
-                  sleep $((i * 5))
-                done
-                if [ -z "$RINDEXER_VERSION" ]; then
-                  echo "Failed to resolve latest rindexer version" >&2
-                  exit 1
-                fi
-                echo "Installing rindexer v$RINDEXER_VERSION"
-                curl -L https://rindexer.xyz/install.sh | bash -s -- --version "$RINDEXER_VERSION"
-              fi
+              # The CLI, or the rust project's binary unless it was restored,
+              # is installed by the driver before the timer starts.
               ;;
             subgraph)
               docker pull postgres:17-alpine
@@ -195,6 +160,7 @@ jobs:
           INDEXER: ${{ matrix.indexer }}
           DURATION: ${{ inputs.duration }}
           WINDOWS: ${{ inputs.windows }}
+          RINDEXER_PREBUILT: ${{ steps.rindexer-binary.outputs.cache-hit }}
           ENVIO_API_TOKEN: ${{ secrets.ENVIO_API_TOKEN }}
           # The SQD Network gateway (v2.archive.subsquid.io) requires an API key
           # as of 19 May 2026. The @subsquid archive client reads it from

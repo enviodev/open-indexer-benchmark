@@ -4,7 +4,7 @@
 // into tables without importing every driver — and without the process-level
 // signal handlers the runner installs to tear down containers.
 
-import { formatBytes, formatRate, type TableRow } from "./table.ts";
+import { formatBytes, formatRate, NO_VALUE, type TableRow } from "./table.ts";
 import type { Verification } from "./verify.ts";
 
 export interface BenchmarkResult {
@@ -52,6 +52,12 @@ function correctnessCell(result: BenchmarkResult): string {
   return result.correctness === "mismatch" ? "❌" : "❓";
 }
 
+/** Blank for a tool that stored rows without its block position moving. */
+function blocksCell(result: BenchmarkResult): string {
+  const unknown = result.blocksPerSec === 0 && result.eventsPerSec > 0;
+  return unknown ? NO_VALUE : formatRate(result.blocksPerSec);
+}
+
 export function toTableRow(result: BenchmarkResult): TableRow {
   const size = formatBytes(result.dbSizeBytes);
   return {
@@ -61,7 +67,7 @@ export function toTableRow(result: BenchmarkResult): TableRow {
     cells: {
       tool: `[${result.name}](${result.toolUrl})`,
       source: `[${result.source}](${result.sourceUrl})`,
-      blocks: formatRate(result.blocksPerSec),
+      blocks: blocksCell(result),
       events: formatRate(result.eventsPerSec),
       correctness: correctnessCell(result),
       correctnessDetail: result.correctness === "ok" ? "" : result.correctnessDetail,

@@ -39,7 +39,6 @@ export const subqueryDriver: DriverFactory = ({ config, rpcUrl, endBlock }) => {
     dbUrl: SUBQUERY_DB_URL,
     async prepare() {
       console.log("Cleaning subquery cache...");
-      rmSync(resolve(dir, ".data"), { recursive: true, force: true });
       rmSync(resolve(dir, "dist"), { recursive: true, force: true });
       rmSync(resolve(dir, "src/types"), { recursive: true, force: true });
 

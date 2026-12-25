@@ -148,7 +148,7 @@ different question.
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, a Rust toolchain (for the rindexer implementation),
+Requires Node 24, Docker, a Rust toolchain (for the rindexer implementation),
 an [Envio](https://envio.dev) API token for the log data and ground truth, and
 an [SQD](https://portal.sqd.dev) API key (`SQD_API_KEY`) for the Squid SDK's
 SQD Network run.
@@ -251,7 +251,7 @@ decides this row. `full_batch_size` is 20,000 here rather than the default
 5,000: a batch's non-revoking approvals are what go out together, so 5,000
 events is about 4,100 calls in flight and 20,000 is about four times that.
 Measured over two windows with everything else fixed, 5,000 gives 8,188
-events/s, 20,000 gives 10,890, and 50,000 gives 9,503 — past 20,000 the batch
+rows/s, 20,000 gives 10,890, and 50,000 gives 9,503 — past 20,000 the batch
 costs more in storage writes and memory than the concurrency returns. Envio's own metrics, on port 9898, are the
 quickest way to see where a run's time went: `envio_preload_seconds` is the
 phase the calls happen in, against `envio_processing_seconds` for the handlers'
