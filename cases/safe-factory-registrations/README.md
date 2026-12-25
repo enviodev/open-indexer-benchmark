@@ -152,6 +152,8 @@ A `factory()` reads one event layout, so there are two child declarations — `S
 
 ### Rindexer
 
+Every event is its own stream, and the proxies' events wait for the registrations. In the throughput window it is still registering when time runs out, so its row has a rows/s but no blocks/s.
+
 Runs as a **rust** project, whose handlers own their tables. A no-code project cannot express the case: it names tables after events, so an event with two layouts has nowhere to keep both. The protocol is declared as eight contracts, one factory definition per factory generation and one contract per layout for the events that have two, all writing one set of tables. The [project README](./rindexer/README.md) covers the structure and the hand-edits it needs on top of `rindexer codegen`.
 
 ### Squid SDK

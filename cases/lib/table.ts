@@ -20,7 +20,7 @@ export interface ResultCells {
 }
 
 /** A metric cell with no value — an unsupported tool has one in every column. */
-const NO_VALUE = "—";
+export const NO_VALUE = "—";
 
 export interface TableRow {
   /** Display name. Not unique — the same tool appears once per data source. */

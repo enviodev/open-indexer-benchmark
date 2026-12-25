@@ -59,6 +59,15 @@ const RESULTS: BenchmarkResult[] = [
     eventsPerSec: 70.9,
     blocksPerSec: 792.7,
   }),
+  // Rows stored, but its slowest stream never moved.
+  result({
+    name: "Rindexer",
+    toolUrl: "https://rindexer.xyz",
+    source: "HyperSync",
+    sourceUrl: HYPERSYNC,
+    eventsPerSec: 2_601.7,
+    blocksPerSec: 0,
+  }),
   result({
     name: "Ponder",
     toolUrl: "https://ponder.sh",
@@ -115,7 +124,13 @@ check(
   parsed.map(rowKey).join(" / ")
 );
 
-const rindexer = parsed.find((row) => row.name === "Rindexer")!;
+check(
+  "a rate without a block position leaves blocks/s blank, and no data reads as zero",
+  sorted.filter((row) => row.cells.blocks === "—").map((row) => row.eventsPerSec).join() ===
+    "2601.7" && sorted.at(-1)!.cells.blocks === "0.0"
+);
+
+const rindexer = parsed.find((row) => row.name === "Rindexer" && row.cells.source.includes("RPC"))!;
 check(
   "failure detail is recovered from its numbered note",
   rindexer.cells.correctnessDetail ===

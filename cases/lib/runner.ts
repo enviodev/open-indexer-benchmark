@@ -604,12 +604,11 @@ async function benchmarkIndexer(
       continue;
     }
 
-    // Rows but no position. Every driver reads the two from different places,
-    // and a window that recorded events cannot have covered no blocks — so
-    // this is a progress reading that failed or had not been written yet, not
-    // a measurement. Publishing it would put a real rows/s next to a
-    // blocks/s of zero.
-    if (windowRun.blocks === 0) {
+    // Rows but no position: a tool whose streams advance separately is only as
+    // far as the slowest of them, which may not have started. The rows are
+    // still a measurement, and the row is published without a blocks/s. Where
+    // blocks count towards the rate, though, part of it would be missing.
+    if (windowRun.blocks === 0 && config.countsBlockHandlers) {
       console.log(
         `\nRun ${attempt}: ${windowRun.events.toLocaleString("en-US")} events were ` +
           `written but the indexer's block position still read zero — discarding ` +
