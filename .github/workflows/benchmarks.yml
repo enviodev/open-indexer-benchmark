@@ -117,18 +117,6 @@ jobs:
             exit 1
           fi
 
-          # Scenarios run one after another, which needs one `needs`-chained job
-          # per scenario in benchmark-round.yml — GitHub cannot order a matrix.
-          # That makes the number of scenario slots fixed: adding a seventh
-          # scenario means adding a seventh `scenario-N` job (and its inputs)
-          # there, and passing it from each round below. Fail loudly rather
-          # than silently dropping the extra scenario from the run and from
-          # the table.
-          if [ "$COUNT" -gt 6 ]; then
-            echo "Only 6 scenarios can run per workflow run; add a scenario-N job to benchmark-round.yml." >&2
-            exit 1
-          fi
-
           # Every scenario measures every indexer, unless a pull request
           # narrows it: there a full run is forty-four long jobs against shared
           # data endpoints, nearly all of them re-measuring untouched code.
@@ -199,13 +187,9 @@ jobs:
           echo "partial=$PARTIAL" >> "$GITHUB_OUTPUT"
           echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
 
-          # One slot per `scenario-N` job in benchmark-round.yml, always six,
-          # so a round can index them without bounds checks. A slot with no
-          # case is skipped by that job's `if`, so the loop covers a run with
-          # fewer scenarios than slots without special-casing it.
-          SLOTS='[]'
-          for N in 1 2 3 4 5 6; do
-            CASE_N=$(echo "$CASES_JSON" | jq -r --argjson i "$((N - 1))" '.[$i] // ""')
+          # What each scenario runs, in order.
+          SCENARIOS='[]'
+          for CASE_N in $(echo "$CASES_JSON" | jq -r '.[]'); do
             if [ -n "$SCOPE" ]; then
               INDEXERS_N=$(echo "$SCOPE" | jq -c --arg c "$CASE_N" '.indexers[$c] // []')
             else
@@ -215,9 +199,15 @@ jobs:
             INDEXERS_N=$(jq -cn --argjson want "$INDEXERS_N" \
               --argjson have "$(echo "$AVAILABLE" | jq -c --arg c "$CASE_N" '.[$c] // []')" \
               '$want - ($want - $have)')
-            SLOTS=$(jq -cn --argjson s "$SLOTS" --arg c "$CASE_N" --argjson i "$INDEXERS_N" \
+            SCENARIOS=$(jq -cn --argjson s "$SCENARIOS" --arg c "$CASE_N" --argjson i "$INDEXERS_N" \
               '$s + [{case: $c, indexers: $i}]')
           done
+
+          # One slot per `scenario-N` job in benchmark-round.yml. GitHub cannot
+          # order a matrix, so their number is fixed; the script fails if the
+          # scenarios need more, and fills the unused ones with an empty case,
+          # which that job's `if` skips.
+          SLOTS=$(SLOTS="$SCENARIOS" node scripts/scenario-slots.ts 8)
           echo "Scenario slots: $SLOTS"
           echo "slots=$SLOTS" >> "$GITHUB_OUTPUT"
 
@@ -432,9 +422,11 @@ jobs:
           WRITE_SUMMARY: '0'
         run: |
           node scripts/build-tables.ts
-          # [{case, indexers}] in the order the scenarios ran; absent when the
-          # gate is off.
-          echo "recheck=$(cat /tmp/benchmark-recheck.json 2>/dev/null || echo '[]')" >> "$GITHUB_OUTPUT"
+          # [{case, indexers}] in the order the scenarios ran, in the same groups;
+          # absent when the gate is off.
+          RECHECK=$(cat /tmp/benchmark-recheck.json 2>/dev/null || echo '[]')
+          RECHECK=$(SLOTS="$RECHECK" node scripts/scenario-slots.ts)
+          echo "recheck=$RECHECK" >> "$GITHUB_OUTPUT"
 
   # A fourth sample of each row the gate held back, one scenario at a time like
   # every other round. Skipped entirely on the usual run, where nothing moved.

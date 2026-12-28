@@ -78,6 +78,13 @@ interface CommonCaseConfig {
    * puts them back.
    */
   localOnly?: string[];
+  /**
+   * Tools CI runs apart from each other, group after group, with the tools no
+   * group names last. Set it where the load of the fast tools on the shared
+   * endpoint slows the others down; by default a scenario's tools all run side
+   * by side.
+   */
+  runGroups?: string[][];
   /** Entities checked against the ground truth. */
   entities: EntitySpec[];
   /**

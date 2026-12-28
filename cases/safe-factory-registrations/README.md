@@ -112,9 +112,9 @@ Each indexer indexes the range to completion — its database is then checked ag
 
 The verification run is capped at five minutes, as in every scenario. The range is thirty thousand blocks, eighty-five thousand events and eighty thousand contract registrations, and this is the case most likely to hit that cap — an indexer that does is stopped there and verified on what it managed, so its row carries the rate it achieved, a `~` storage figure scaled from the share of the range it covered (blank under a quarter), and a note naming the share of the data it is missing.
 
-The throughput window starts at the same block and stops at block 25,300,000, by which 296,000 contracts are registered. The first 100,000 blocks are the busiest stretch of Safe deployments on the chain, with 224,000 of them; after that the work shifts from registering contracts to following them. The fastest indexers cover all of it in a little over 30 seconds, and are rated over the time it took. Slower ones spend their window in the first part.
+The throughput window starts at the same block and stops at block 25,300,000, by which 296,000 contracts are registered. The first 100,000 blocks are the busiest stretch of Safe deployments on the chain, with 224,000 of them; after that the work shifts from registering contracts to following them. The fastest indexers cover all of it in about a minute, and are rated over the time it took. Slower ones spend their window in the first part.
 
-Unlike the other EVM scenarios it does not run towards the chain head. The indexers run side by side, most of them on the same endpoint, and following this many contracts loads it enough that a longer window slows the ones still working through the verification range.
+Following this many contracts is heavy on the endpoint most of the indexers read from, enough for one to slow another down. So in CI they do not all run side by side here, as they do in the other scenarios: the Envio rows run first, then the Rindexer rows, then the rest.
 
 The throughput window defaults to 100 seconds. Pass a custom duration (in seconds) with `--duration`:
 

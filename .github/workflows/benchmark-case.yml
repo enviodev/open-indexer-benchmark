@@ -50,9 +50,9 @@ jobs:
       fail-fast: false
       # The indexers of one scenario run concurrently. GitHub gives each matrix
       # job its own runner VM, so compute (CPU/RAM/Postgres/Docker) is isolated
-      # already, and the shared Envio endpoint is not rate limited, so
-      # concurrent jobs do not compete for it. Wall-clock time for a scenario is
-      # the slowest single job rather than the sum.
+      # already, and the shared Envio endpoint is not rate limited. Where its
+      # tools still slow each other down, a scenario splits them into groups
+      # (`runGroups` in its case config), each a call of its own.
       matrix:
         indexer: ${{ fromJSON(inputs.indexers) }}
     services:

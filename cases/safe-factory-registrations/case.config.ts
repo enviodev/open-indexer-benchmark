@@ -66,11 +66,9 @@ const START_BLOCK = 24_600_000;
 // instead of a verified one.
 //
 // The throughput window runs further, as the fastest tools are through these
-// blocks in five seconds, too short to time. It stops where they have had just
-// over thirty seconds of work, not at the chain head: every tool of a scenario
-// reads the same endpoint at the same time, and following this many contracts is
-// heavy enough on it that a longer window slows the tools still verifying. It
-// also keeps the window near the burst, past which there are fewer events.
+// blocks in five seconds, too short to time. It stops where the fastest has had
+// at least thirty seconds of work, not at the chain head, which keeps it near
+// the burst: past it there are fewer events.
 const VERIFY_END_BLOCK = 24_630_000;
 const THROUGHPUT_END_BLOCK = 25_300_000;
 
@@ -238,6 +236,16 @@ export const caseConfig: EvmCaseConfig = {
   // serves the RPC rows. Its row is produced by `scripts/run-local.ts` and
   // committed, the way Carbon's is on the Solana scenario.
   localOnly: ["substreams"],
+
+  // Following this many contracts is heavy on the endpoint. With every tool on
+  // it at once, Rindexer took two to six times as long over the verification
+  // range, and Ponder and the Squid SDK on RPC no longer finished it. Without
+  // Envio's rows Rindexer and Ponder were back to normal, and the Squid SDK
+  // once Rindexer was not running either.
+  runGroups: [
+    ["envio", "envio-rpc", "envio-clickhouse", "envio-subgraph", "envio-subgraph-rpc"],
+    ["rindexer", "rindexer-hypersync"],
+  ],
 
   child: {
     topics: Object.values(CHILD_TOPICS),

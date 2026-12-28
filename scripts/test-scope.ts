@@ -12,6 +12,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { INDEXERS as REGISTERED, TOOLS } from "../cases/lib/drivers/index.ts";
 import { RINDEXER_VERSION } from "../cases/lib/drivers/rindexer.ts";
+import { scenarioSlots, splitGroups } from "./scenario-slots.ts";
 import { selectScope } from "./select-scope.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -390,6 +391,32 @@ check("the reliability suite runs no throughput job", [
     failures++;
   } else {
     console.log("ok reliability isolation: no benchmark job executes the reliability suite");
+  }
+}
+
+// The groups a scenario's tools run in decide what is measured beside what, and
+// a tool dropped while splitting would silently get no job.
+{
+  const expect = (name: string, actual: unknown, expected: unknown) => {
+    if (JSON.stringify(actual) === JSON.stringify(expected)) return console.log(`ok ${name}`);
+    console.error(`FAIL ${name}: got ${JSON.stringify(actual)}`);
+    failures++;
+  };
+  expect("run groups: ungrouped tools go last, empty groups are left out",
+    splitGroups(["ponder", "envio", "sqd"], [["envio"], ["rindexer"]]),
+    [["envio"], ["ponder", "sqd"]]);
+  expect("run groups: a scenario without any is one group", splitGroups(["a", "b"]), [["a", "b"]]);
+
+  // Every scenario at once is what a push to main runs, so it has to fit.
+  const jobs = readFileSync(resolve(ROOT, ".github/workflows/benchmark-round.yml"), "utf8")
+    .match(/^  scenario-\d+:/gm)!.length;
+  const slots = await scenarioSlots(CASES.map((c) => ({ case: c, indexers: INDEXERS })), jobs);
+  for (const c of CASES) {
+    expect(`run groups: ${c} runs every tool once`,
+      slots.filter((s) => s.case === c).flatMap((s) => s.indexers).sort(), [...INDEXERS].sort());
+    const { caseConfig } = await import(resolve(ROOT, "cases", c, "case.config.ts"));
+    expect(`run groups: ${c} names registered tools`,
+      (caseConfig.runGroups ?? []).flat().filter((i: string) => !INDEXERS.includes(i)), []);
   }
 }
 

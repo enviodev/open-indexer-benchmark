@@ -90,6 +90,7 @@ const PIPELINE_SCRIPTS = new Set([
   "scripts/select-scope.ts",
   "scripts/build-tables.ts",
   "scripts/case-indexers.ts",
+  "scripts/scenario-slots.ts",
 ]);
 
 /**
