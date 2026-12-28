@@ -111,23 +111,23 @@ Each cell is the checks a tool passed out of the checks it was asked. The number
 How well does an indexer cope with data it has to read back? Every rETH transfer changes a balance, so for each one the indexer has to find the right row, update it, and save it again. The scenario follows the benchmark on the [Ponder landing page](https://ponder.sh).
 
 <!-- BENCHMARK:erc20-account-balances:START -->
-| tool | source | events/s | blocks/s | vs best | data | storage |
+| tool | source | rows/s | blocks/s | vs best | data | storage |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 13,486.7 | 95,949.0 | — | ✅ | Postgres 2.2 MB |
-| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 13,129.1 | 93,389.7 | — | ✅ | ClickHouse 753 KB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 11,501.5 | 81,825.8 | 1.2x slower | ✅ | Postgres 2.2 MB |
-| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 10,862.3 | 79,335.9 | 1.2x slower | ✅ | Postgres 2.2 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 3,939.2 | 32,223.0 | 3.4x slower | ✅ | Postgres 2.2 MB |
-| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 1,603.0 | 13,412.9 | 8.4x slower | ✅ | Postgres 5.2 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 644.8 | 4,826.4 | 20.9x slower | ✅ | Postgres 2.2 MB |
-| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 481.1 | 2,560.9 | 28x slower | ✅ | Postgres 5.3 MB |
-| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 62.9 | 828.0 | 214.5x slower | ✅ | Postgres 3.3 MB |
-| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 40.4 | 531.9 | 333.9x slower | ✅ | Postgres 6.9 MB |
-| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 28.7 | 377.8 | 469.9x slower | ✅ | Postgres 2.2 MB |
-| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 26.1 | 344.2 | 515.9x slower | ✅ | Postgres 4.4 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 18.3 | 222.7 | 738.8x slower | ❓ (1) | Postgres ~2.3 MB |
+| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 12,030.3 | 84,490.5 | — | ✅ | ClickHouse 753 KB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 9,910.8 | 72,028.2 | 1.2x slower | ✅ | Postgres 2.2 MB |
+| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 9,513.8 | 68,499.7 | 1.3x slower | ✅ | Postgres 2.2 MB |
+| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 8,507.4 | 60,462.3 | 1.4x slower | ✅ | Postgres 2.2 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 3,393.7 | 27,590.9 | 3.5x slower | ✅ | Postgres 2.2 MB |
+| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 1,093.3 | 8,440.6 | 11x slower | ✅ | Postgres 5.2 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 532.0 | 3,680.6 | 22.6x slower | ✅ | Postgres 2.2 MB |
+| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 276.6 | 1,950.4 | 43.5x slower | ✅ | Postgres 5.3 MB |
+| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 59.7 | 786.7 | 201.4x slower | ✅ | Postgres 3.3 MB |
+| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 32.0 | 421.1 | 376.2x slower | ✅ | Postgres 6.9 MB |
+| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 28.7 | 377.8 | 419.2x slower | ✅ | Postgres 2.2 MB |
+| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 28.0 | 368.7 | 429.7x slower | ✅ | Postgres 4.4 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 18.8 | 232.5 | 639.3x slower | ❓ (1) | Postgres ~2.3 MB |
 
-> **(1)** Squid SDK — missing 28% of the data: the verification range was not finished within 300s
+> **(1)** Squid SDK — missing 25% of the data: the verification range was not finished within 300s
 <!-- BENCHMARK:erc20-account-balances:END -->
 
 [How this case works, and how to run it →](./cases/erc20-account-balances/README.md)
@@ -138,21 +138,23 @@ How well does an indexer cope with data it has to read back? Every rETH transfer
 How fast can an indexer write? Every USDC transfer is stored once, with nothing to aggregate and nothing to look up first. This is the ingestion path on its own.
 
 <!-- BENCHMARK:erc20-transfer-events:START -->
-| tool | source | events/s | blocks/s | vs best | data | storage |
+| tool | source | rows/s | blocks/s | vs best | data | storage |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 133,332.2 | 13,201.4 | — | ✅ | ClickHouse 484 KB |
-| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 110,851.1 | 11,308.0 | 1.2x slower | ✅ | Postgres 1.4 MB |
-| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 88,345.7 | 9,298.0 | 1.5x slower | ✅ | Postgres 3.4 MB |
-| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 45,872.2 | 4,935.0 | 2.9x slower | ✅ | Postgres 1.4 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 39,370.0 | 4,282.1 | 3.4x slower | ✅ | Postgres 1.4 MB |
-| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 15,353.1 | 1,807.2 | 8.7x slower | ✅ | Postgres 3.4 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 14,266.1 | 1,670.4 | 9.3x slower | ✅ | Postgres 1.4 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 8,785.4 | 1,108.9 | 15.2x slower | ✅ | Postgres 1.4 MB |
-| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 2,653.1 | 310.7 | 50.3x slower | ✅ | Postgres 1.4 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 1,025.7 | 138.8 | 130x slower | ✅ | Postgres 1.4 MB |
-| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 232.7 | 29.7 | 572.9x slower | ✅ | Postgres 2.5 MB |
-| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 174.1 | 22.1 | 766x slower | ✅ | Postgres 2.8 MB |
-| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 32.8 | 4.1 | 4062.7x slower | ✅ | Postgres 1.9 MB |
+| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 125,152.6 | 12,606.6 | — | ✅ | ClickHouse 488 KB |
+| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 89,444.4 | 9,413.7 | 1.4x slower | ✅ | Postgres 3.4 MB |
+| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 83,992.0 | 8,880.8 | 1.5x slower | ✅ | Postgres 1.4 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 43,978.6 | 4,732.4 | 2.8x slower | ✅ | Postgres 1.4 MB |
+| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 33,199.3 | 3,636.2 | 3.8x slower | ✅ | Postgres 1.4 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 16,648.0 | 1,932.3 | 7.5x slower | ✅ | Postgres 1.4 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 12,397.5 | 1,474.8 | 10.1x slower | ✅ | Postgres 1.4 MB |
+| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 11,955.2 | 1,436.5 | 10.5x slower | ✅ | Postgres 3.4 MB |
+| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 2,653.1 | 310.7 | 47.2x slower | ✅ | Postgres 1.4 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 723.5 | 99.2 | 173x slower | ✅ | Postgres 1.4 MB |
+| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 217.9 | 27.7 | 574.5x slower | ✅ | Postgres 2.5 MB |
+| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 77.4 | 9.6 | 1616.6x slower | ✅ | Postgres 2.8 MB |
+| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 26.7 | 3.3 | 4688.4x slower | ❓ (1) | Postgres ~2.0 MB |
+
+> **(1)** SubQuery — missing 0.58% of the data: the verification range was not finished within 300s
 <!-- BENCHMARK:erc20-transfer-events:END -->
 
 [How this case works, and how to run it →](./cases/erc20-transfer-events/README.md)
@@ -163,24 +165,24 @@ How fast can an indexer write? Every USDC transfer is stored once, with nothing 
 Not everything an indexer needs is in the logs. Every approval on the eight busiest ERC-20s is followed by a read of the allowance at that block: 15,703 calls, 200ms each, answered by the benchmark so every tool waits the same. Nothing limits how many a tool may have outstanding, so the rows differ by how many of those waits it takes at once.
 
 <!-- BENCHMARK:erc20-allowance-calls:START -->
-| tool | source | events/s | blocks/s | vs best | data | storage |
+| tool | source | rows/s | blocks/s | vs best | data | storage |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 16,505.0 | 1,099.3 | — | ✅ | Postgres 8.4 MB |
-| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 15,260.7 | 1,011.6 | 1.1x slower | ✅ | ClickHouse 2.1 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 12,522.5 | 825.5 | 1.3x slower | ✅ | Postgres 8.3 MB |
-| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 11,923.1 | 787.8 | 1.4x slower | ✅ | Postgres 8.2 MB |
-| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 7,752.1 | 497.0 | 2.1x slower | ✅ | Postgres 7.3 MB |
-| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 7,751.8 | 497.0 | 2.1x slower | ✅ | Postgres 7.2 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 1,828.3 | 121.2 | 9x slower | ✅ | Postgres 8.3 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 1,535.6 | 99.8 | 10.7x slower | ✅ | Postgres 8.4 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 798.6 | 42.3 | 20.7x slower | ✅ | Postgres 8.3 MB |
-| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 73.8 | 4.6 | 223.7x slower | ✅ | Postgres 20.1 MB |
-| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 41.5 | 2.9 | 397.5x slower | ❓ (1) | Postgres ~11.7 MB |
-| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 4.1 | 0.3 | 4053.3x slower | ❓ (2) | Postgres ~16.9 MB |
+| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 15,065.5 | 996.7 | — | ✅ | ClickHouse 2.1 MB |
+| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 14,767.3 | 971.2 | — | ✅ | Postgres 8.4 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 13,272.4 | 877.1 | 1.1x slower | ✅ | Postgres 8.3 MB |
+| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 11,824.9 | 776.8 | 1.3x slower | ✅ | Postgres 8.2 MB |
+| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 7,746.6 | 496.7 | 1.9x slower | ✅ | Postgres 7.2 MB |
+| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 7,467.9 | 479.7 | 2x slower | ✅ | Postgres 7.2 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 1,885.9 | 127.1 | 8x slower | ✅ | Postgres 8.5 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 1,521.1 | 98.8 | 9.9x slower | ✅ | Postgres 8.5 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 819.3 | 43.4 | 18.4x slower | ✅ | Postgres 8.3 MB |
+| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 74.1 | 4.6 | 203.4x slower | ✅ | Postgres 20.2 MB |
+| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 41.4 | 2.9 | 363.7x slower | ❓ (1) | Postgres ~11.5 MB |
+| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 4.5 | 0.3 | 3333.5x slower | ❓ (2) | — |
 | [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | — | — | — | — (3) | — |
 
 > **(1)** Ponder — missing 35% of the data: the verification range was not finished within 300s
-> **(2)** SubQuery — missing 94% of the data: the verification range was not finished within 300s
+> **(2)** SubQuery — missing 93% of the data: the verification range was not finished within 300s
 > **(3)** Substreams — its contract calls run against the Substreams server's own node, not a given endpoint
 <!-- BENCHMARK:erc20-allowance-calls:END -->
 
@@ -192,27 +194,25 @@ Not everything an indexer needs is in the logs. Every approval on the eight busi
 What happens when you do not know the contracts up front? The indexer watches the Safe proxy factories, and every proxy they create becomes another contract it has to follow from that moment on: 82,268 of them in the range checked for correctness, and 296,000 by the end of the throughput window.
 
 <!-- BENCHMARK:safe-factory-registrations:START -->
-| tool | source | events/s | blocks/s | vs best | data | storage |
+| tool | source | rows/s | blocks/s | vs best | data | storage |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 17,321.2 | 6,114.7 | — | ✅ | Postgres 14.0 MB |
-| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 16,906.2 | 5,968.2 | — | ✅ | ClickHouse 3.9 MB |
-| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 12,299.6 | 4,342.0 | 1.4x slower | ✅ | Postgres 14.0 MB |
-| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 6,664.5 | 2,352.7 | 2.6x slower | ✅ | Postgres 11.4 MB |
-| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 6,555.8 | 2,314.3 | 2.6x slower | ✅ | Postgres 11.3 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 5,532.1 | 1,612.7 | 3.1x slower | ✅ | Postgres 14.0 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 4,924.2 | 2,219.1 | 3.5x slower | ✅ | Postgres 14.0 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 3,085.5 | 1,103.9 | 5.6x slower | ❌ (1) | Postgres 13.8 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 427.6 | 150.9 | 40.5x slower | ❌ (2) | Postgres 13.8 MB |
-| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 334.0 | 117.9 | 51.9x slower | ✅ | Postgres 25.4 MB |
-| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 266.7 | 66.5 | 64.9x slower | ❓ (3) | Postgres ~14.5 MB |
-| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 45.3 | 18.1 | 382.6x slower | ❓ (4) | Postgres ~36.5 MB |
-| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 0.0 | 0.0 | — | ❓ (5) | — |
+| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 17,703.5 | 16,185.1 | — | ✅ | ClickHouse 3.9 MB |
+| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 15,301.2 | 13,988.8 | 1.2x slower | ✅ | Postgres 14.0 MB |
+| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 15,013.2 | 13,725.5 | 1.2x slower | ✅ | Postgres 14.0 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 4,085.9 | 2,917.1 | 4.3x slower | ✅ | Postgres 14.0 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 3,287.2 | 1,388.1 | 5.4x slower | ✅ | Postgres 14.0 MB |
+| [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 2,991.3 | — | 5.9x slower | ✅ | Postgres 11.4 MB |
+| [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 2,888.9 | — | 6.1x slower | ✅ | Postgres 11.4 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 2,829.2 | 896.4 | 6.3x slower | ✅ | Postgres 14.0 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 422.1 | 149.0 | 41.9x slower | ✅ | Postgres 14.0 MB |
+| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 344.7 | 121.7 | 51.4x slower | ✅ | Postgres 25.4 MB |
+| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 266.7 | 66.5 | 66.4x slower | ❓ (1) | Postgres ~14.5 MB |
+| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 55.6 | 24.4 | 318.1x slower | ❓ (2) | — |
+| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 0.0 | 0.0 | — | ❓ (3) | — |
 
-> **(1)** Squid SDK — 921 of 927 safe setups missing; 10 of 11 fallback handler changes missing; 211 of 293 module enables missing
-> **(2)** Squid SDK — 921 of 927 safe setups missing; 10 of 11 fallback handler changes missing; 211 of 293 module enables missing
-> **(3)** Substreams — missing 5.6% of the data: the verification range was not finished within 300s
-> **(4)** Subgraph — missing 84% of the data: the verification range was not finished within 300s
-> **(5)** SubQuery — indexed nothing in 300s, so there was no data to verify
+> **(1)** Substreams — missing 5.6% of the data: the verification range was not finished within 300s
+> **(2)** Subgraph — missing 80% of the data: the verification range was not finished within 300s
+> **(3)** SubQuery — indexed nothing in 300s, so there was no data to verify
 <!-- BENCHMARK:safe-factory-registrations:END -->
 
 [How this case works, and how to run it →](./cases/safe-factory-registrations/README.md)
@@ -223,22 +223,22 @@ What happens when you do not know the contracts up front? The indexer watches th
 Some data is read at a fixed time rather than when something happens. The indexer keeps an hourly price snapshot of the Uniswap V3 USDC/WETH 0.3% pool, including the hours nobody traded, so it has to act on every block, not just the pool's events, and each block it handles counts as a row.
 
 <!-- BENCHMARK:uniswap-hourly-snapshots:START -->
-| tool | source | events/s | blocks/s | vs best | data | storage |
+| tool | source | rows/s | blocks/s | vs best | data | storage |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 45,627.5 | 42,312.8 | — | ✅ | Postgres 1.3 MB |
-| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 45,336.3 | 42,078.8 | — | ✅ | ClickHouse 2.6 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 30,329.1 | 28,219.2 | 1.5x slower | ✅ | Postgres 1.3 MB |
-| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 2,856.3 | 2,689.3 | 16x slower | ✅ | Postgres 1.3 MB |
-| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 2,624.4 | 2,473.4 | 17.4x slower | ✅ | Postgres 1.3 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 171.6 | 2,729.1 | 265.9x slower | ✅ | Postgres 1.3 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 9.1 | 228.6 | 4998.2x slower | ❓ (1) | Postgres ~1.7 MB |
-| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 3.3 | 104.1 | 14028.9x slower | ❓ (2) | Postgres ~4.2 MB |
-| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 1.0 | 47.0 | 44558.6x slower | ❓ (3) | Postgres ~94.0 MB |
-| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 0.4 | 26.4 | 102416x slower | ❓ (4) | Postgres ~297 MB |
+| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 53,005.8 | 49,183.5 | — | ✅ | Postgres 1.3 MB |
+| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 45,999.6 | 42,647.2 | 1.2x slower | ✅ | ClickHouse 2.6 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 32,416.0 | 30,106.1 | 1.6x slower | ✅ | Postgres 1.3 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 3,560.7 | 3,350.9 | 14.9x slower | ✅ | Postgres 1.3 MB |
+| [Envio Subgraph](https://github.com/enviodev/hyperindex/releases/tag/v3.17.1-subgraph) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 2,214.9 | 2,090.0 | 23.9x slower | ✅ | Postgres 1.3 MB |
+| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 1,796.6 | 1,695.2 | 29.5x slower | ✅ | Postgres 1.3 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 193.7 | 186.8 | 273.6x slower | ❓ (1) | — |
+| [Ponder](https://ponder.sh) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 103.6 | 100.5 | 511.5x slower | ❓ (2) | — |
+| [SubQuery](https://subquery.network) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 55.1 | 53.7 | 962.7x slower | ❓ (3) | — |
+| [Subgraph](https://thegraph.com) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 27.3 | 26.9 | 1939.2x slower | ❓ (4) | — |
 | [Rindexer](https://rindexer.xyz) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | — | — | — | — (5) | — |
 | [Rindexer](https://rindexer.xyz) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | — | — | — | — (6) | — |
 
-> **(1)** Squid SDK — missing 77% of the data: the verification range was not finished within 300s
+> **(1)** Squid SDK — missing 83% of the data: the verification range was not finished within 300s
 > **(2)** Ponder — missing 92% of the data: the verification range was not finished within 300s
 > **(3)** SubQuery — missing 97% of the data: the verification range was not finished within 300s
 > **(4)** Subgraph — missing 99% of the data: the verification range was not finished within 300s
@@ -254,13 +254,13 @@ Some data is read at a fixed time rather than when something happens. The indexe
 Every USDC transfer on Solana, through the chain's busiest program. Solana makes that harder than it sounds: transfers hide inside swaps and routers, and many never say which token they moved. The scenario follows StreamingFast's [SPL token Substreams](https://github.com/streamingfast/substreams-solana-spl-token).
 
 <!-- BENCHMARK:solana-spl-transfers:START -->
-| tool | source | events/s | blocks/s | vs best | data | storage |
+| tool | source | rows/s | blocks/s | vs best | data | storage |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 38,845.1 | 581.9 | — | ✅ | ClickHouse 13.4 MB |
-| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 35,581.2 | 545.0 | 1.1x slower | ✅ | Postgres 37.8 MB |
-| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 3,856.5 | 126.9 | 10.1x slower | ✅ | Postgres 62.7 MB |
-| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 904.8 | 30.4 | 42.9x slower | ✅ | Postgres 37.9 MB |
-| [Carbon](https://github.com/sevenlabs-hq/carbon) | [RPC](https://solana.com/docs/rpc) | 563.2 | 18.9 | 69x slower | ✅ | Postgres 40.4 MB |
+| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 25,173.1 | 715.1 | — | ✅ | Postgres 37.8 MB |
+| [Envio Indexer (ClickHouse)](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 17,748.4 | 566.5 | 1.4x slower | ✅ | ClickHouse 13.5 MB |
+| [Substreams](https://substreams.dev) | [StreamingFast](https://docs.substreams.dev) | 3,856.5 | 126.9 | 6.5x slower | ✅ | Postgres 62.7 MB |
+| [Squid SDK](https://sqd.dev/sdk/) | [SQD Network](https://docs.sqd.dev/en/network/overview) | 730.6 | 24.5 | 34.5x slower | ✅ | Postgres 37.9 MB |
+| [Carbon](https://github.com/sevenlabs-hq/carbon) | [RPC](https://solana.com/docs/rpc) | 563.2 | 18.9 | 44.7x slower | ✅ | Postgres 40.4 MB |
 <!-- BENCHMARK:solana-spl-transfers:END -->
 
 [How this case works, and how to run it →](./cases/solana-spl-transfers/README.md)
