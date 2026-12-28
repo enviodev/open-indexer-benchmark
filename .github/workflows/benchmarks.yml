@@ -61,6 +61,7 @@ jobs:
       windows: ${{ steps.set-matrix.outputs.windows }}
       gate: ${{ steps.set-matrix.outputs.gate }}
       touched: ${{ steps.set-matrix.outputs.touched }}
+      rust_cases: ${{ steps.set-matrix.outputs.rust_cases }}
     steps:
       # Needed on every event: the step below runs scripts/case-indexers.ts to
       # work out which tools each scenario implements, whether or not the run
@@ -113,18 +114,6 @@ jobs:
           # still write an empty table, which reads as "measured, found nothing".
           if [ "$COUNT" -eq 0 ]; then
             echo "No scenarios resolved from the cases input." >&2
-            exit 1
-          fi
-
-          # Scenarios run one after another, which needs one `needs`-chained job
-          # per scenario in benchmark-round.yml — GitHub cannot order a matrix.
-          # That makes the number of scenario slots fixed: adding a seventh
-          # scenario means adding a seventh `scenario-N` job (and its inputs)
-          # there, and passing it from each round below. Fail loudly rather
-          # than silently dropping the extra scenario from the run and from
-          # the table.
-          if [ "$COUNT" -gt 6 ]; then
-            echo "Only 6 scenarios can run per workflow run; add a scenario-N job to benchmark-round.yml." >&2
             exit 1
           fi
 
@@ -198,13 +187,9 @@ jobs:
           echo "partial=$PARTIAL" >> "$GITHUB_OUTPUT"
           echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
 
-          # One slot per `scenario-N` job in benchmark-round.yml, always six,
-          # so a round can index them without bounds checks. A slot with no
-          # case is skipped by that job's `if`, so the loop covers a run with
-          # fewer scenarios than slots without special-casing it.
-          SLOTS='[]'
-          for N in 1 2 3 4 5 6; do
-            CASE_N=$(echo "$CASES_JSON" | jq -r --argjson i "$((N - 1))" '.[$i] // ""')
+          # What each scenario runs, in order.
+          SCENARIOS='[]'
+          for CASE_N in $(echo "$CASES_JSON" | jq -r '.[]'); do
             if [ -n "$SCOPE" ]; then
               INDEXERS_N=$(echo "$SCOPE" | jq -c --arg c "$CASE_N" '.indexers[$c] // []')
             else
@@ -214,11 +199,26 @@ jobs:
             INDEXERS_N=$(jq -cn --argjson want "$INDEXERS_N" \
               --argjson have "$(echo "$AVAILABLE" | jq -c --arg c "$CASE_N" '.[$c] // []')" \
               '$want - ($want - $have)')
-            SLOTS=$(jq -cn --argjson s "$SLOTS" --arg c "$CASE_N" --argjson i "$INDEXERS_N" \
+            SCENARIOS=$(jq -cn --argjson s "$SCENARIOS" --arg c "$CASE_N" --argjson i "$INDEXERS_N" \
               '$s + [{case: $c, indexers: $i}]')
           done
+
+          # One slot per `scenario-N` job in benchmark-round.yml. GitHub cannot
+          # order a matrix, so their number is fixed; the script fails if the
+          # scenarios need more, and fills the unused ones with an empty case,
+          # which that job's `if` skips.
+          SLOTS=$(SLOTS="$SCENARIOS" node scripts/scenario-slots.ts 8)
           echo "Scenario slots: $SLOTS"
           echo "slots=$SLOTS" >> "$GITHUB_OUTPUT"
+
+          # The scenarios whose rindexer project is a rust crate to compile.
+          RUST_CASES='[]'
+          for CASE_N in $(echo "$SLOTS" | jq -r '.[] | select(any(.indexers[]; startswith("rindexer"))) | .case'); do
+            [ -f "cases/$CASE_N/rindexer/Cargo.toml" ] || continue
+            RUST_CASES=$(jq -cn --argjson a "$RUST_CASES" --arg c "$CASE_N" '$a + [$c]')
+          done
+          echo "rust_cases=$RUST_CASES" >> "$GITHUB_OUTPUT"
+
           # Whether there is anything to run at all.
           echo "case1=$(echo "$SLOTS" | jq -r '.[0].case')" >> "$GITHUB_OUTPUT"
 
@@ -295,6 +295,43 @@ jobs:
   # The harness's own tests — the scope filter, the tables and the median and
   # gate below — run in checks.yml. On a pull request the setup job also runs
   # the scope filter's test before trusting its decision.
+
+  # Compiles the rust rindexer projects while the scenarios before them run, so
+  # a cold build does not hold the round up. Nothing waits for it: a benchmark
+  # job that finds no binary in the cache builds its own. Only the binary is
+  # cached. The target directory is 2 GB a scenario, and at that size it was
+  # usually evicted between one main run and the next.
+  #
+  # On a fixed image, because a binary runs on a newer one than it was built on
+  # but not always on an older.
+  build-rindexer:
+    name: Build rindexer / ${{ matrix.case }}
+    needs: setup
+    if: needs.setup.outputs.rust_cases != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        case: ${{ fromJSON(needs.setup.outputs.rust_cases) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # The key and path have to match the restore in benchmark-case.yml.
+      - uses: actions/cache@v4
+        id: binary
+        with:
+          lookup-only: true
+          path: cases/${{ matrix.case }}/rindexer/target/release/*indexer
+          key: rindexer-bin-${{ matrix.case }}-${{ hashFiles(format('cases/{0}/rindexer/Cargo.*', matrix.case), format('cases/{0}/rindexer/rust-toolchain.toml', matrix.case), format('cases/{0}/rindexer/src/**', matrix.case)) }}
+
+      - if: steps.binary.outputs.cache-hit != 'true'
+        working-directory: cases/${{ matrix.case }}/rindexer
+        run: cargo build --release --locked
 
   # Each round is one pass over every scenario, scenario after scenario (see
   # benchmark-round.yml). Rounds run one after another rather than side by
@@ -385,9 +422,11 @@ jobs:
           WRITE_SUMMARY: '0'
         run: |
           node scripts/build-tables.ts
-          # [{case, indexers}] in the order the scenarios ran; absent when the
-          # gate is off.
-          echo "recheck=$(cat /tmp/benchmark-recheck.json 2>/dev/null || echo '[]')" >> "$GITHUB_OUTPUT"
+          # [{case, indexers}] in the order the scenarios ran, in the same groups;
+          # absent when the gate is off.
+          RECHECK=$(cat /tmp/benchmark-recheck.json 2>/dev/null || echo '[]')
+          RECHECK=$(SLOTS="$RECHECK" node scripts/scenario-slots.ts)
+          echo "recheck=$RECHECK" >> "$GITHUB_OUTPUT"
 
   # A fourth sample of each row the gate held back, one scenario at a time like
   # every other round. Skipped entirely on the usual run, where nothing moved.

@@ -41,10 +41,10 @@ import {
   INDEXERS,
   TOOLS,
   type Driver,
-  type Snapshot,
 } from "./drivers/index.ts";
 import { fetchChainHeight } from "./hypersync.ts";
 import { psql, sleep } from "./process.ts";
+import { PhaseProgress } from "./progress.ts";
 import { type BenchmarkResult, toTableRow, unsupportedResult } from "./result.ts";
 import { startRpcMock, type RpcMock } from "./rpc-mock.ts";
 import { buildTable, formatBytes, formatRate } from "./table.ts";
@@ -83,6 +83,21 @@ const PHASE_A_TIMEOUT_S = 300;
 const DEFAULT_THROUGHPUT_RUNS = 2;
 
 const DEFAULT_WINDOW_S = 100;
+
+/**
+ * The shortest throughput window worth publishing a rate from. Launch and the
+ * once-a-second progress reading cost about the same whatever the window's
+ * length, so on a five-second run they are a large part of what is timed. An indexer that reaches the end block sooner than this
+ * needs the case's window moved further out, and the run says so.
+ */
+const MIN_WINDOW_S = 30;
+
+/**
+ * The smallest share of the verification range a partial run's storage is
+ * extrapolated from. What a nearly empty table occupies is mostly fixed cost,
+ * and multiplying that by a hundred reports a size no run would reach.
+ */
+const MIN_STORAGE_SHARE = 0.25;
 
 /**
  * How long to wait for progress to stop moving before a phase that reached its
@@ -124,8 +139,6 @@ async function cleanup() {
 interface PhaseOutcome {
   blocks: number;
   events: number;
-  /** Rows committed, where the driver reports them apart from `events`. */
-  rows?: number;
   elapsedS: number;
   /** Reached the end block (or the expected event count) before running out of time. */
   completed: boolean;
@@ -154,23 +167,20 @@ async function runPhase(
   const startedAt = performance.now();
   const deadline = startedAt + maxSeconds * 1_000;
 
-  let last: Snapshot = { blocks: 0, events: 0 };
+  const progress = new PhaseProgress({ blocks: targetBlocks, events: targetEvents }, startedAt);
+  const reachedTarget = () => progress.finished(performance.now(), driver.exited());
 
   /**
-   * Whether a reading means the phase is done. A driver that reports rows
-   * apart from events has told us its progress counter can run ahead of what
-   * is committed, so the range is only finished once the rows are there too —
-   * otherwise the phase ends while the last batch is still being written and
-   * verification reads a table that is still filling.
+   * Stamped with when the query starts rather than when it returns: the rows it
+   * counts are the ones committed by then, and counting ten million of them is
+   * not part of the indexer's time.
    */
-  const reachedTarget = (s: Snapshot) =>
-    (s.blocks >= targetBlocks || s.events >= targetEvents) &&
-    // The throughput window has no event target, so there is no row count to
-    // hold it to; requiring one would mean a window that reached its end block
-    // never counted as finished, and every sample from it was discarded.
-    (targetEvents === Number.POSITIVE_INFINITY ||
-      s.rows === undefined ||
-      s.rows >= targetEvents);
+  const read = async () => {
+    const at = performance.now();
+    const next = await driver.snapshot();
+    if (next) progress.record(next, at);
+    return at;
+  };
 
   // Progress is read as an absolute position, so anything left over from a
   // previous phase would be counted as work done in this one. Every driver is
@@ -194,13 +204,13 @@ async function runPhase(
     // Exiting is a reason to stop waiting, not evidence of success: an indexer
     // that crashed on startup exits too. Completion is decided below, from the
     // progress actually recorded.
-    if (reachedTarget(last) || driver.exited()) {
+    if (reachedTarget() || driver.exited()) {
       break;
     }
-    const remaining = Math.max(0, targetBlocks - last.blocks) / targetBlocks;
+    const remaining = Math.max(0, targetBlocks - progress.last.blocks) / targetBlocks;
     await sleep(remaining < 0.05 ? 200 : 1_000);
     try {
-      last = (await driver.snapshot()) ?? last;
+      await read();
     } catch {
       // Not queryable yet, or briefly unavailable — keep the previous reading.
     }
@@ -222,22 +232,18 @@ async function runPhase(
   for (let settle = 0; metTarget && settle < SETTLE_READS; settle++) {
     if (performance.now() >= deadline) break;
     await sleep(SETTLE_MS);
-    let next: Snapshot;
+    const before = progress.last;
     try {
-      next = (await driver.snapshot()) ?? last;
+      await read();
     } catch {
       break;
     }
-    const moved =
-      next.events > last.events ||
-      next.blocks > last.blocks ||
-      (next.rows ?? 0) > (last.rows ?? 0);
-    last = next;
-    if (!moved) break;
+    const { events, blocks } = progress.last;
+    if (events <= before.events && blocks <= before.blocks) break;
   }
 
-  // Take the final reading and stamp the elapsed time from the same moment, so
-  // the reported rate is internally consistent.
+  // The final reading, and the moment the elapsed time runs to when time is
+  // what ended the phase.
   //
   // Retried, unlike the readings during the run. A failure mid-run costs one
   // sample of many; a failure here is the whole measurement, and it decides
@@ -245,9 +251,10 @@ async function runPhase(
   // spawns a psql process, and a run that ended with thousands of sockets open
   // has been seen to fail that spawn once and publish a finished range as
   // "indexed nothing".
+  let readAt = performance.now();
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      last = (await driver.snapshot()) ?? last;
+      readAt = await read();
       break;
     } catch (err) {
       if (attempt === 3) {
@@ -261,13 +268,14 @@ async function runPhase(
       await sleep(500);
     }
   }
-  const elapsedS = (performance.now() - startedAt) / 1_000;
-  const completed = reachedTarget(last);
+  const completed = reachedTarget();
+  // A phase that finished did so when it last moved. What came after is this
+  // runner making sure of it, which is not the indexer's time.
+  const elapsedS = ((completed ? progress.movedAt : readAt) - startedAt) / 1_000;
 
   return {
-    blocks: last.blocks,
-    events: last.events,
-    rows: last.rows,
+    blocks: progress.last.blocks,
+    events: progress.last.events,
     elapsedS,
     completed,
   };
@@ -287,16 +295,11 @@ async function runPhase(
  * case, and nothing is extrapolated from it.
  */
 function coverageOf(run: PhaseOutcome, expected: Expected) {
-  // Rows where a driver reports them: a run that timed out can have a progress
-  // counter ahead of what was committed, and both the share this reports and
-  // the database size scaled from it are about the rows that are actually
-  // there to verify.
-  const indexed = run.rows ?? run.events;
   const indexedShare =
-    expected.totalEvents > 0 ? Math.min(1, indexed / expected.totalEvents) : 0;
+    expected.totalEvents > 0 ? Math.min(1, run.events / expected.totalEvents) : 0;
   return {
     indexedShare,
-    indexedNothing: run.blocks <= 0 && indexed <= 0,
+    indexedNothing: run.blocks <= 0 && run.events <= 0,
   };
 }
 
@@ -427,6 +430,9 @@ async function benchmarkIndexer(
   // stopping short.
   const rangeTargetBlocks =
     (expected.lastEventBlock ?? config.verifyEndBlock) - config.startBlock;
+  // What a rate is computed over: see `countsBlockHandlers`.
+  const rowsWritten = (events: number, blocks: number) =>
+    config.countsBlockHandlers ? events + blocks : events;
 
   // ── Phase A: bounded verification run ──
   const phaseA = factory({ config, rpcUrl, endBlock: config.verifyEndBlock });
@@ -484,7 +490,7 @@ async function benchmarkIndexer(
   }
 
   if (!rangeRun.completed) {
-    const { indexedShare, indexedNothing } = coverageOf(rangeRun, expected);
+    const { indexedShare } = coverageOf(rangeRun, expected);
     // The rows that are there were still checked, so a partial run reports a
     // real verdict on real data — but it is a verdict on a fraction of the
     // range, and that fraction is the only thing worth publishing about it.
@@ -499,9 +505,8 @@ async function benchmarkIndexer(
     // Storage is scaled to what the full range would hold, from the share of
     // the events the run recorded, and flagged as the estimate it is. The
     // entities here are insert-only or one row per key, so the tables grow with
-    // the events written; an indexer that indexed nothing gives nothing to
-    // scale, and keeps a blank cell rather than an extrapolation from zero.
-    const scale = indexedNothing || indexedShare <= 0 ? null : 1 / indexedShare;
+    // the events written.
+    const scale = indexedShare < MIN_STORAGE_SHARE ? null : 1 / indexedShare;
     verification = {
       ...verification,
       status: "unknown",
@@ -531,7 +536,7 @@ async function benchmarkIndexer(
     );
     return buildResult(key, verification, {
       blocks,
-      events,
+      events: rowsWritten(events, blocks),
       seconds,
       throughputSource: "range",
       rangeSeconds: rangeRun.completed ? rangeRun.elapsedS : null,
@@ -561,15 +566,7 @@ async function benchmarkIndexer(
     mock?.reset();
     const windowRun = await runPhase(phaseB, {
       name,
-      // Same allowance as phase A, and it matters for the same reason: a case
-      // that pins its window to the verification range is one an indexer can
-      // reach the end of, and then whether the run counts turns on whether the
-      // range's last blocks happened to hold an event. A window that runs to
-      // the chain head is nowhere near its target either way.
-      targetBlocks:
-        (headEndBlock === expected.endBlock
-          ? (expected.lastEventBlock ?? headEndBlock)
-          : headEndBlock) - config.startBlock,
+      targetBlocks: headEndBlock - config.startBlock,
       targetEvents: Number.POSITIVE_INFINITY,
       maxSeconds: windowS,
     });
@@ -607,12 +604,11 @@ async function benchmarkIndexer(
       continue;
     }
 
-    // Rows but no position. Every driver reads the two from different places,
-    // and a window that recorded events cannot have covered no blocks — so
-    // this is a progress reading that failed or had not been written yet, not
-    // a measurement. Publishing it would put a real events/s next to a
-    // blocks/s of zero.
-    if (windowRun.blocks === 0) {
+    // Rows but no position: a tool whose streams advance separately is only as
+    // far as the slowest of them, which may not have started. The rows are
+    // still a measurement, and the row is published without a blocks/s. Where
+    // blocks count towards the rate, though, part of it would be missing.
+    if (windowRun.blocks === 0 && config.countsBlockHandlers) {
       console.log(
         `\nRun ${attempt}: ${windowRun.events.toLocaleString("en-US")} events were ` +
           `written but the indexer's block position still read zero — discarding ` +
@@ -627,17 +623,26 @@ async function benchmarkIndexer(
           1
         )}s — rate computed over that time.`
       );
+      if (windowRun.elapsedS < MIN_WINDOW_S) {
+        // `::warning::` is what GitHub turns into an annotation on the run.
+        console.log(
+          `::warning::${config.name} / ${name}: the throughput window reached its end ` +
+            `block in ${windowRun.elapsedS.toFixed(1)}s, under the ${MIN_WINDOW_S}s a rate ` +
+            `needs to be reliable. Move the case's throughputEndBlock further out.`
+        );
+      }
     }
 
     const seconds = windowRun.elapsedS;
     const run = {
-      eventsPerSec: seconds > 0 ? windowRun.events / seconds : 0,
+      eventsPerSec:
+        seconds > 0 ? rowsWritten(windowRun.events, windowRun.blocks) / seconds : 0,
       blocksPerSec: seconds > 0 ? windowRun.blocks / seconds : 0,
       seconds,
     };
     windowRuns.push(run);
     console.log(
-      `Run ${attempt}: ${formatRate(run.eventsPerSec)} events/s, ${formatRate(
+      `Run ${attempt}: ${formatRate(run.eventsPerSec)} rows/s, ${formatRate(
         run.blocksPerSec
       )} blocks/s\n`
     );
@@ -653,7 +658,7 @@ async function benchmarkIndexer(
     return buildResult(key, verification, {
       name,
       blocks: rangeBlocks,
-      events: expected.totalEvents,
+      events: rowsWritten(expected.totalEvents, rangeBlocks),
       seconds: rangeRun.elapsedS,
       throughputSource: "range",
       rangeSeconds: rangeRun.elapsedS,
@@ -833,7 +838,7 @@ async function run(config: CaseConfig) {
     console.log(
       `\nSummary — ${result.name}: ${formatRate(
         result.eventsPerSec
-      )} events/s, ${formatRate(result.blocksPerSec)} blocks/s, ` +
+      )} rows/s, ${formatRate(result.blocksPerSec)} blocks/s, ` +
         `data ${result.correctness}, db ${formatBytes(result.dbSizeBytes)}\n`
     );
     // Machine-readable line consumed by build-tables.ts in CI.

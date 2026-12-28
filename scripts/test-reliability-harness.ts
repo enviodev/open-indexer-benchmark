@@ -2,7 +2,11 @@
 // is known.
 //
 //   RELIABILITY_TEST_DB=postgresql://postgres@127.0.0.1:5432/postgres \
-//     node scripts/test-reliability-harness.ts [--full]
+//     node scripts/test-reliability-harness.ts [--full] [--parallel=N]
+//
+// The expectations run N at a time (4 unless told otherwise), each in a process
+// of its own: every one makes its own chain and database, and nearly all of its
+// time is spent waiting.
 //
 // Every published reliability score is a claim that the harness would have
 // noticed something. Nothing else in this repository can check that claim: the
@@ -22,7 +26,7 @@
 // stand-in that takes this one away instead - by refusing its connections,
 // which is the same thing as far as the indexer connected to it is concerned.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -30,6 +34,21 @@ const ADMIN = process.env.RELIABILITY_TEST_DB ?? "postgresql://postgres@127.0.0.
 const FULL = process.argv.includes("--full");
 /** Narrows the run to expectations whose label contains this, while iterating. */
 const ONLY = process.argv.find((arg) => arg.startsWith("--only="))?.slice("--only=".length);
+
+/** Set on the processes the pool starts: the one expectation to run. */
+const INDEX = numberFlag("index");
+const PARALLEL = numberFlag("parallel") ?? 4;
+
+function numberFlag(name: string): number | undefined {
+  const flag = process.argv.find((arg) => arg.startsWith(`--${name}=`));
+  if (!flag) return undefined;
+  const value = Number(flag.slice(name.length + 3));
+  if (!Number.isInteger(value) || value < (name === "index" ? 0 : 1)) {
+    console.error(`--${name} must be a whole number, not "${flag}"`);
+    process.exit(1);
+  }
+  return value;
+}
 
 const { runOnce, mergeCheck, median } = await import("../reliability/lib/runner.ts");
 const { fakeIndexer } = await import("../reliability/lib/fake-indexer.ts");
@@ -495,19 +514,14 @@ const EXPECTATIONS: Expectation[] = [
   },
 ];
 
-await ensureRole();
+const labelOf = (expectation: Expectation) =>
+  `${expectation.scenario}` +
+  (expectation.defects ? ` with ${expectation.defects.join(", ")}` : " (correct indexer)");
 
-let index = 0;
-for (const expectation of EXPECTATIONS) {
-  if (expectation.slow && !FULL) {
-    console.log(`skip ${expectation.scenario} (slow; pass --full to run it)`);
-    continue;
-  }
-  const label =
-    `${expectation.scenario}` +
-    (expectation.defects ? ` with ${expectation.defects.join(", ")}` : " (correct indexer)");
-  if (ONLY && !label.includes(ONLY)) continue;
-  const name = `relharness_${index++}`;
+async function runExpectation(index: number) {
+  const expectation = EXPECTATIONS[index];
+  const label = labelOf(expectation);
+  const name = `relharness_${index}`;
   const dbUrl = await freshDatabase(name);
   const startedAt = Date.now();
   const result = await runOnce(
@@ -551,6 +565,72 @@ for (const expectation of EXPECTATIONS) {
   }
   await psqlAdmin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
 }
+
+const running = new Set<ChildProcess>();
+// One left behind would go on holding its slot's ports.
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    for (const child of running) child.kill("SIGKILL");
+    process.exit(1);
+  });
+}
+
+/**
+ * Run one expectation in a process of its own, on ports no other slot uses.
+ * Its output is held back until it finishes, so two never interleave.
+ */
+function runInSlot(index: number, slot: number): Promise<void> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, [import.meta.filename, `--index=${index}`], {
+      env: { ...process.env, BENCHMARK_PORT_OFFSET: String((slot + 1) * 100) },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    running.add(child);
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("error", (err) => (output += `${err}\n`));
+    child.on("close", (code) => {
+      running.delete(child);
+      process.stdout.write(output);
+      // Its own failed checks are printed above; a crash printed none.
+      if (code !== 0) check(`${labelOf(EXPECTATIONS[index])}: every check held`, false, `exit code ${code}`);
+      done();
+    });
+  });
+}
+
+if (INDEX !== undefined) {
+  if (!EXPECTATIONS[INDEX]) throw new Error(`there is no expectation ${INDEX}`);
+  await runExpectation(INDEX);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+await ensureRole();
+
+const queue: number[] = [];
+for (const [index, expectation] of EXPECTATIONS.entries()) {
+  if (expectation.slow && !FULL) {
+    console.log(`skip ${expectation.scenario} (slow; pass --full to run it)`);
+  } else if (!ONLY || labelOf(expectation).includes(ONLY)) {
+    queue.push(index);
+  }
+}
+
+// A defective indexer fails a reorg scenario by timing out on every reorg in it,
+// which takes minutes. Those start first, so the pool is not left waiting on one
+// that started last.
+const isLong = (index: number) =>
+  EXPECTATIONS[index].scenario === "reorg-cases" && !!EXPECTATIONS[index].defects;
+queue.sort((a, b) => Number(isLong(b)) - Number(isLong(a)));
+
+await Promise.all(
+  Array.from({ length: PARALLEL }, async (_, slot) => {
+    for (let index = queue.shift(); index !== undefined; index = queue.shift()) {
+      await runInSlot(index, slot);
+    }
+  })
+);
 
 // ── The catalog and the implementations describe the same suite ──
 

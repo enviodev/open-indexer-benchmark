@@ -57,24 +57,20 @@ const singletonOf = (log: DecodedLog) =>
 
 const START_BLOCK = 24_600_000;
 
-// Both phases run this one range. What it has to be deep enough to show is
-// that an indexer stays correct while its contract set grows: these 30,000
-// blocks register 82,268 children, at 2.7 per block.
+// What the verification range has to be deep enough to show is that an indexer
+// stays correct while its contract set grows: these 30,000 blocks register
+// 82,268 children, at 2.7 per block.
 //
-// It used to be twice as long, back when the verification run was capped at ten
-// minutes. At five, the two slowest tools that were finishing the range —
-// Ponder at 462s, the Squid SDK on RPC at 403s — would stop about two thirds
-// through and report a partial row instead of a verified one; halving it puts
-// them near 200s. What that costs is depth, and the second half is where the
-// depth was: the 30,000 blocks after this one register another 117,709
-// children and hold most of the range's SafeSetups.
+// Its length is set by the five-minute cap: Ponder and the Squid SDK on RPC take
+// 140-260s to finish it, and twice the range would leave both with a partial row
+// instead of a verified one.
 //
-// It also stops here rather than at the chain head, unlike the other cases,
-// so that both phases walk the same range and the same growth. Safe's
-// deployment traffic comes in bursts, and past the burst are blocks holding a
-// fifth of an event each, which measure how fast an indexer skips rather than
-// how it copes with a contract set growing underneath it.
-const END_BLOCK = 24_630_000;
+// The throughput window runs further, as the fastest tools are through these
+// blocks in five seconds, too short to time. It stops where the fastest has had
+// at least thirty seconds of work, not at the chain head, which keeps it near
+// the burst: past it there are fewer events.
+const VERIFY_END_BLOCK = 24_630_000;
+const THROUGHPUT_END_BLOCK = 25_300_000;
 
 // ── The Safe ABI, as it is actually deployed ────────────────────────────
 //
@@ -231,8 +227,8 @@ export const caseConfig: EvmCaseConfig = {
   dir: dirname(fileURLToPath(import.meta.url)),
   contract: FACTORIES,
   startBlock: START_BLOCK,
-  verifyEndBlock: END_BLOCK,
-  throughputEndBlock: END_BLOCK,
+  verifyEndBlock: VERIFY_END_BLOCK,
+  throughputEndBlock: THROUGHPUT_END_BLOCK,
   topics: [PROXY_CREATION_TOPIC],
 
   // Substreams reads through StreamingFast, which bills by the request and
@@ -240,6 +236,16 @@ export const caseConfig: EvmCaseConfig = {
   // serves the RPC rows. Its row is produced by `scripts/run-local.ts` and
   // committed, the way Carbon's is on the Solana scenario.
   localOnly: ["substreams"],
+
+  // Following this many contracts is heavy on the endpoint. With every tool on
+  // it at once, Rindexer took two to six times as long over the verification
+  // range, and Ponder and the Squid SDK on RPC no longer finished it. Without
+  // Envio's rows Rindexer and Ponder were back to normal, and the Squid SDK
+  // once Rindexer was not running either.
+  runGroups: [
+    ["envio", "envio-rpc", "envio-clickhouse", "envio-subgraph", "envio-subgraph-rpc"],
+    ["rindexer", "rindexer-hypersync"],
+  ],
 
   child: {
     topics: Object.values(CHILD_TOPICS),
@@ -380,7 +386,7 @@ export const caseConfig: EvmCaseConfig = {
     // Re-checking it here would have to be done in event order, which is the
     // one thing the ground truth must not do: a proxy emits its SafeSetup one
     // log index *below* the ProxyCreation announcing it, so an event-order
-    // check would drop the 256 rows the case exists to make visible.
+    // check would drop the SafeSetup rows the case exists to make visible.
 
     /** Every child event opens with the proxy that emitted it. */
     const safe = (log: DecodedLog) => encodeAddress(log.address);

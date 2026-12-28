@@ -98,9 +98,9 @@ export type Verdict =
   | { kind: "unstable"; note: string };
 
 export interface GateInput {
-  /** events/s of every sample of this row, rechecks included. */
+  /** rows/s of every sample of this row, rechecks included. */
   samples: number[];
-  /** events/s currently published for this row, or null if it has none. */
+  /** rows/s currently published for this row, or null if it has none. */
   published: number | null;
   /** The push changed this tool's code, so a move is expected. */
   touched: boolean;
@@ -141,7 +141,7 @@ export function judge({ samples, published, touched, final }: GateInput): Verdic
   return {
     kind: "unstable",
     note:
-      `${samples.length} runs ranged ${formatRate(min)}–${formatRate(max)} events/s ` +
+      `${samples.length} runs ranged ${formatRate(min)}–${formatRate(max)} rows/s ` +
       `against ${formatRate(published)} last published; the median is shown`,
   };
 }

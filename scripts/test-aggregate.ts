@@ -151,7 +151,7 @@ console.log("\nbuild-tables.ts end to end:");
       readme,
       [
         `<!-- BENCHMARK:${benchCase}:START -->`,
-        "| tool | source | events/s | blocks/s | vs best | data | storage |",
+        "| tool | source | rows/s | blocks/s | vs best | data | storage |",
         "| --- | --- | --- | --- | --- | --- | --- |",
         "| [Envio Indexer](https://envio.dev) | [HyperSync](https://docs.envio.dev/docs/HyperSync/overview) | 80,000.0 | 9,000.0 | — | ✅ | Postgres 1.4 MB |",
         "| [Envio Indexer](https://envio.dev) | [RPC](https://docs.envio.dev/docs/HyperRPC/overview-hyperrpc) | 269.0 | 60.0 | 297.4x slower | ✅ | Postgres 1.4 MB |",
@@ -208,7 +208,7 @@ console.log("\nbuild-tables.ts end to end:");
     check(
       "a row still disagreeing is flagged with its range in the run's report",
       report.includes("| 43.1 |") &&
-        report.includes("> ⚠️ Envio Indexer via RPC — 4 runs ranged 42.9–270.0 events/s"),
+        report.includes("> ⚠️ Envio Indexer via RPC — 4 runs ranged 42.9–270.0 rows/s"),
       report
     );
     const readmeTable = readFileSync(join(dir, `benchmark-readme-${benchCase}.md`), "utf8");

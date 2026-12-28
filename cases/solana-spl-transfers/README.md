@@ -84,7 +84,7 @@ same module CI uses, and writes it into the root README.
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, and an [Envio](https://envio.dev) API token for
+Requires Node 24, Docker, and an [Envio](https://envio.dev) API token for
 the ground truth and for HyperSync.
 
 ```bash

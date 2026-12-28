@@ -31,7 +31,7 @@ This is the hourly close the [Uniswap V3 subgraph](https://github.com/Uniswap/v3
 
 Only price and tick are snapshotted because only swaps move them. In-range liquidity also changes on Mint and Burn, depending on where the position sits relative to the current tick, and tracking that would make the case about Uniswap rather than about block handlers.
 
-Swaps are stored only so progress can be tracked by rows. Snapshots are too few to do that, and the last of them stays incomplete until the range's final block.
+Swaps are stored only so progress can be tracked by rows. Snapshots are too few to do that, and the last of them stays incomplete until the range's final block. The published rows/s counts every swap stored plus every block handled, for every tool.
 
 ## Implementations
 
@@ -55,7 +55,7 @@ ENVIO_API_TOKEN=your-token SUBSTREAMS_API_KEY=your-key \
 
 ## Running the Benchmark
 
-Requires Node 23.6+, Docker, and an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth.
+Requires Node 24, Docker, and an [Envio](https://envio.dev) API token for the RPC endpoint and ground truth.
 
 ```bash
 ENVIO_API_TOKEN=your-token node cases/uniswap-hourly-snapshots/run.ts envio envio-rpc

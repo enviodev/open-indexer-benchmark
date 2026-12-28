@@ -52,37 +52,40 @@ processor.run(new TypeormDatabase({ supportHotBlocks: true }), async (ctx) => {
   const addedOwners: AddedOwner[] = [];
   const removedOwners: RemovedOwner[] = [];
 
+  // The batch's proxies come before any child event. A proxy emits SafeSetup one
+  // log index below the ProxyCreation that announces it, so walking the logs once
+  // would drop it.
   for (let block of ctx.blocks) {
     const timestamp = Math.floor(block.header.timestamp / 1000);
 
     for (let log of block.logs) {
-      if (log.topics[0] === events.ProxyCreation.topic) {
-        // Same topic0, two layouts: `proxy` sits in the data payload up to
-        // 1.3.0 and in a topic from 1.4.1 on, so the emitting factory decides
-        // which decoder applies.
-        const decoder = legacyFactories.has(log.address.toLowerCase())
-          ? events.ProxyCreation
-          : events.ProxyCreationIndexed;
-        const { proxy, singleton } = decoder.decode(log);
-        registered.add(proxy.toLowerCase());
-        safes.push(
-          new Safe({
-            id: `${block.header.height}-${log.logIndex}`,
-            address: proxy,
-            singleton,
-            timestamp,
-          })
-        );
-        continue;
-      }
+      if (log.topics[0] !== events.ProxyCreation.topic) continue;
+      // Same topic0, two layouts: `proxy` sits in the data payload up to
+      // 1.3.0 and in a topic from 1.4.1 on, so the emitting factory decides
+      // which decoder applies.
+      const decoder = legacyFactories.has(log.address.toLowerCase())
+        ? events.ProxyCreation
+        : events.ProxyCreationIndexed;
+      const { proxy, singleton } = decoder.decode(log);
+      registered.add(proxy.toLowerCase());
+      safes.push(
+        new Safe({
+          id: `${block.header.height}-${log.logIndex}`,
+          address: proxy,
+          singleton,
+          timestamp,
+        })
+      );
+    }
+  }
 
+  for (let block of ctx.blocks) {
+    const timestamp = Math.floor(block.header.timestamp / 1000);
+
+    for (let log of block.logs) {
       // Every child event is subscribed to by topic chain-wide — there is no
       // address list to give the processor — so logs from proxies these
-      // factories did not create are dropped here. SafeSetup is the one that
-      // never survives: a proxy emits it one log index *below* the
-      // ProxyCreation that announces it, so at this point the set does not yet
-      // contain the emitter. That is the honest outcome of discovering children
-      // in event order, and what this case is measuring.
+      // factories did not create are dropped here.
       if (!registered.has(log.address.toLowerCase())) continue;
 
       // Eight of these events made an argument `indexed` in Safe 1.4.x without

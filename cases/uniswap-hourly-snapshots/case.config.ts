@@ -191,4 +191,5 @@ export const caseConfig: CustomCaseConfig = {
   },
 
   eventEntities: ["swap"],
+  countsBlockHandlers: true,
 };

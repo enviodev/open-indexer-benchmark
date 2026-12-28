@@ -1,7 +1,7 @@
 // Handlers for the Safe factory-registration case.
 //
 // The manifest registers the protocol as eight contracts (see rindexer.yaml
-// for why: two factory generations, and ten child events that exist under one
+// for why: two factory generations, and eight child events that exist under one
 // topic0 in two layouts). Every registration funnels into one hand-owned table
 // set in the `safe_case` schema, shaped exactly as the case verifies:
 // `disable_create_tables` keeps rindexer's per-contract event tables out of
@@ -342,7 +342,7 @@ macro_rules! register_common {
     }};
 }
 
-/// The ten dual-layout events. The same expansion serves both layout modules:
+/// The ten events registered in both layouts. The same expansion serves both layout modules:
 /// the generated field names are identical, only the indexing differs.
 macro_rules! register_dual {
     ($manifest:ident, $registry:ident, $module:ident, $etype:ident) => {{

@@ -27,7 +27,7 @@ that shipped `networks[].hypersync`) and an `ENVIO_API_TOKEN`.
 ### Install rindexer
 
 ```bash
-curl -L https://rindexer.xyz/install.sh | bash
+curl -L https://rindexer.xyz/install.sh | bash -s -- --version 1.2.3
 ```
 
 ## Setup

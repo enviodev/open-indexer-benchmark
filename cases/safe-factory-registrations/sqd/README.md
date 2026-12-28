@@ -2,7 +2,7 @@
 
 [Squid SDK](https://docs.sqd.dev/en/sdk/overview) implementation of the Safe proxy factory benchmark.
 
-There is no address list to hand the processor for the children, so `SafeSetup` is subscribed to by topic chain-wide and `main.ts` drops logs from proxies this factory did not create — the pattern SQD's factory-contract guide describes. The set of known proxies is built as each batch is walked, in chain order.
+There is no address list to hand the processor for the children, so `SafeSetup` is subscribed to by topic chain-wide and `main.ts` drops logs from proxies this factory did not create — the pattern SQD's factory-contract guide describes. Each batch is walked twice, first for the proxies it creates and then for their events, because a proxy emits `SafeSetup` before the `ProxyCreation` that announces it.
 
 ## Data source
 

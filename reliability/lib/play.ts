@@ -1049,6 +1049,10 @@ export async function reorgCases(ctx: Ctx): Promise<ScenarioResult> {
     };
   }
 
+  // The chain grows while the tool is catching up, and a rewrite of a block it
+  // has not read yet asks nothing of it: a tool with no reorg handling reads the
+  // replacement and passes. So let it reach the head with the chain held still.
+  await follow(ctx, ctx.patience.syncMs, { heartbeat: false });
   checks["shallow"] = await reconciles("one-block reorg", () =>
     ctx.chain.reorg({ depth: 1, logs: "changed" })
   );

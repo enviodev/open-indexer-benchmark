@@ -25,7 +25,6 @@ export const SUBGRAPH_DB_URL = `postgresql://postgres:postgres@localhost:${PG_PO
  */
 const GRAPH_NODE_VERSION = "v0.44.0";
 
-/** Ports gnd binds besides the shared GraphQL one. */
 /**
  * Where the `gnd` binary lives, shared by every scenario rather than installed
  * once per case. It is the same ~107 MB download whichever scenario asks for

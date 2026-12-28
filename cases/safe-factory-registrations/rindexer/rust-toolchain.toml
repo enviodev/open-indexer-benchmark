@@ -1,0 +1,5 @@
+# rustup installs this on the first cargo command. Pinned like the crate, so the
+# binary does not depend on which Rust the CI image happens to carry.
+[toolchain]
+channel = "1.97.0"
+profile = "minimal"
